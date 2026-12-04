@@ -1,23 +1,41 @@
-import { Arena } from './arena.ts';
-import { Tribute } from './tribute.ts';
-import { Item, Projectile, Particle, FloatingText } from './types.ts';
-import { WEAPONS } from './weapons.ts';
+import type { Arena } from './arena.ts';
+import { ARENA_CENTER, CROSSINGS, REGIONS, STRUCTURES } from './arena-layout.ts';
+import { ArenaMap } from './arena-map.ts';
+import { ALLY, ArenaVisuals, circle, DANGER, ellipse, GOLD } from './arena-visuals.ts';
+import { drawGameIcon } from './game-icons.ts';
+import type { Tribute } from './tribute.ts';
+import type { Item, Projectile, Particle, FloatingText } from './types.ts';
+import { MELEE_HALF_ARC, MELEE_HIT_PADDING, WEAPONS } from './weapons.ts';
+
+const tagFont = '600 11px system-ui, sans-serif';
+const TAU = Math.PI * 2;
 
 export class CanvasRenderer {
-  public ctx: CanvasRenderingContext2D;
-  public width: number = window.innerWidth;
-  public height: number = window.innerHeight;
-  public cameraX: number = 2000;
-  public cameraY: number = 2000;
+  public width = window.innerWidth;
+  public height = window.innerHeight;
+  public cameraX = ARENA_CENTER;
+  public cameraY = ARENA_CENTER;
 
-  constructor(ctx: CanvasRenderingContext2D) {
-    this.ctx = ctx;
-    this.resize();
+  private pixelRatio = 1;
+  private readonly minimap = new ArenaMap();
+  private vignette?: CanvasGradient;
+  private readonly scenery: ArenaVisuals;
+  private readonly reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+  constructor(private readonly ctx: CanvasRenderingContext2D) {
+    this.scenery = new ArenaVisuals(ctx);
   }
 
   public resize() {
     this.width = window.innerWidth;
     this.height = window.innerHeight;
+    this.pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+    const canvas = this.ctx.canvas;
+    const width = Math.round(this.width * this.pixelRatio);
+    const height = Math.round(this.height * this.pixelRatio);
+    if (canvas.width !== width) canvas.width = width;
+    if (canvas.height !== height) canvas.height = height;
+    this.vignette = undefined;
   }
 
   public updateCamera(targetX: number, targetY: number, dt: number) {
@@ -25,421 +43,251 @@ export class CanvasRenderer {
     this.cameraY += (targetY - this.cameraY) * Math.min(1, 10 * dt);
   }
 
+  private visible(x: number, y: number, margin: number) {
+    return Math.abs(x - this.cameraX) < this.width / 2 + margin &&
+      Math.abs(y - this.cameraY) < this.height / 2 + margin;
+  }
+
   public render(
     arena: Arena,
     tributes: Tribute[],
     items: Item[],
-    projectiles: Projectile[],
+    projectiles: Pick<Projectile, 'x' | 'y' | 'vx' | 'vy'>[],
     particles: Particle[],
     floatingTexts: FloatingText[],
     activePlayerId?: string
   ) {
     const ctx = this.ctx;
-    ctx.clearRect(0, 0, this.width, this.height);
+    const time = this.reducedMotion.matches ? 0 : performance.now();
+    const player = tributes.find(t => t.id === activePlayerId);
+    ctx.setTransform(this.pixelRatio, 0, 0, this.pixelRatio, 0, 0);
+    ctx.fillStyle = '#121b17';
+    ctx.fillRect(0, 0, this.width, this.height);
 
     ctx.save();
-    // Center camera on screen
     ctx.translate(this.width / 2 - this.cameraX, this.height / 2 - this.cameraY);
+    this.scenery.drawGround(arena, (x, y, margin) => this.visible(x, y, margin));
+    this.scenery.drawWater(arena, time);
+    for (const crossing of CROSSINGS) {
+      if (this.visible(crossing.x, crossing.y, crossing.length / 2 + 20)) this.scenery.drawCrossing(crossing);
+    }
+    for (const region of REGIONS) {
+      if (this.visible(region.site.x, region.site.y, 350)) this.scenery.drawLandmark(region);
+    }
+    this.scenery.drawPedestals(arena, time, player?.pedestalIndex);
+    this.scenery.drawCornucopia(arena);
 
-    // 1. Arena Ground
-    this.drawGround(arena);
+    const trees = arena.trees.filter(tree => this.visible(tree.x, tree.y, tree.canopyRadius + 24));
+    for (const tree of trees) this.scenery.drawTreeShadow(tree);
+    for (const rock of arena.rocks) {
+      if (this.visible(rock.x, rock.y, rock.radius * 1.5)) this.scenery.drawRock(rock.x, rock.y, rock.radius);
+    }
+    for (const bush of arena.bushes) {
+      if (this.visible(bush.x, bush.y, bush.radius * 1.5)) this.scenery.drawFoliage(bush.x, bush.y, bush.radius, false);
+    }
 
-    // 2. Water Bodies
-    this.drawWater(arena);
-
-    // 3. Pedestals & Landmines
-    this.drawPedestals(arena);
-
-    // 4. Cornucopia
-    this.drawCornucopia(arena);
-
-    // 5. Items on Ground
+    for (const structure of STRUCTURES) {
+      if (this.visible(structure.x, structure.y, structure.radius + 25)) this.scenery.drawStructure(structure);
+    }
     this.drawItems(items);
-
-    // 6. Rocks / Boulders
-    this.drawRocks(arena);
-
-    // 7. Bushes (Bottom layer)
-    this.drawBushes(arena);
-
-    // 8. Tributes
-    const activePlayer = tributes.find(t => t.id === activePlayerId);
-    this.drawTributes(tributes, activePlayer);
-
-    // 9. Projectiles (Arrows)
+    this.drawTributes(tributes, player, time);
     this.drawProjectiles(projectiles);
-
-    // 10. Tree Trunks & Canopies (Drawn above characters for depth)
-    this.drawTrees(arena, activePlayer);
-
-    // 11. Particles (Explosions, blood, etc.)
+    for (const tree of trees) {
+      const overPlayer = player && Math.hypot(player.x - tree.x, player.y - tree.y) < tree.canopyRadius;
+      ctx.globalAlpha = overPlayer ? 0.38 : 1;
+      this.scenery.drawFoliage(tree.x, tree.y, tree.canopyRadius, true);
+    }
+    ctx.globalAlpha = 1;
+    this.drawForcefield(arena, time);
     this.drawParticles(particles);
-
-    // 12. Floating Damage / Info Texts
     this.drawFloatingTexts(floatingTexts);
-
-    // 13. Forcefield Barrier
-    this.drawForcefield(arena);
-
     ctx.restore();
 
-    // 14. Minimap overlay (Screen space)
-    this.drawMinimap(arena, tributes, items, activePlayer);
-  }
-
-  private drawGround(arena: Arena) {
-    const ctx = this.ctx;
-    // Base grass color
-    ctx.fillStyle = '#2d4a22';
-    ctx.beginPath();
-    ctx.arc(arena.centerX, arena.centerY, arena.radius, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Inner clearing around Cornucopia
-    const grad = ctx.createRadialGradient(
-      arena.centerX, arena.centerY, 100,
-      arena.centerX, arena.centerY, 480
-    );
-    grad.addColorStop(0, '#596934');
-    grad.addColorStop(0.7, '#3d5828');
-    grad.addColorStop(1, '#2d4a22');
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.arc(arena.centerX, arena.centerY, 480, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  private drawWater(arena: Arena) {
-    const ctx = this.ctx;
-    ctx.fillStyle = '#1e6091';
-    for (const wb of arena.waterBodies) {
-      ctx.beginPath();
-      ctx.arc(wb.x, wb.y, wb.radius, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Soft water highlight
-      ctx.strokeStyle = '#34a0a4';
-      ctx.lineWidth = 6;
-      ctx.stroke();
-    }
-  }
-
-  private drawPedestals(arena: Arena) {
-    const ctx = this.ctx;
-    for (const ped of arena.pedestals) {
-      if (ped.exploded) {
-        // Scorched crater
-        ctx.fillStyle = '#1a1a1a';
-        ctx.beginPath();
-        ctx.arc(ped.x, ped.y, ped.radius * 1.3, 0, Math.PI * 2);
-        ctx.fill();
-        continue;
-      }
-
-      // Metallic pedestal ring
-      ctx.fillStyle = '#546e7a';
-      ctx.beginPath();
-      ctx.arc(ped.x, ped.y, ped.radius, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.strokeStyle = '#b0bec5';
-      ctx.lineWidth = 3;
-      ctx.stroke();
-
-      // Glowing landmine center during active phase
-      if (ped.hasMine) {
-        const pulse = 0.5 + 0.5 * Math.sin(performance.now() * 0.008 + ped.index);
-        ctx.fillStyle = `rgba(244, 67, 54, ${0.4 + 0.5 * pulse})`;
-        ctx.beginPath();
-        ctx.arc(ped.x, ped.y, 8, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      // District label
-      ctx.fillStyle = '#ffffff';
-      ctx.font = 'bold 10px monospace';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(`D${ped.districtId}`, ped.x, ped.y);
-    }
-  }
-
-  private drawCornucopia(arena: Arena) {
-    const ctx = this.ctx;
-    const cx = arena.centerX;
-    const cy = arena.centerY;
-
-    // Golden horn shape
-    ctx.save();
-    ctx.translate(cx, cy);
-
-    // Shadow
-    ctx.fillStyle = 'rgba(0,0,0,0.4)';
-    ctx.beginPath();
-    ctx.ellipse(15, 20, 110, 75, 0.2, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Metallic golden horn
-    const hornGrad = ctx.createLinearGradient(-80, -60, 90, 60);
-    hornGrad.addColorStop(0, '#ffd700');
-    hornGrad.addColorStop(0.4, '#b8860b');
-    hornGrad.addColorStop(0.7, '#d4af37');
-    hornGrad.addColorStop(1, '#664d03');
-
-    ctx.fillStyle = hornGrad;
-    ctx.beginPath();
-    ctx.moveTo(-90, 10);
-    ctx.bezierCurveTo(-40, -90, 60, -80, 95, -30);
-    ctx.lineTo(95, 30);
-    ctx.bezierCurveTo(60, 80, -40, 90, -90, 10);
-    ctx.closePath();
-    ctx.fill();
-
-    // Horn rim
-    ctx.strokeStyle = '#fff3b0';
-    ctx.lineWidth = 5;
-    ctx.stroke();
-
-    // Cornucopia mouth opening
-    ctx.fillStyle = '#1e140a';
-    ctx.beginPath();
-    ctx.ellipse(80, 0, 22, 55, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = '#ffd700';
-    ctx.lineWidth = 4;
-    ctx.stroke();
-
-    ctx.restore();
+    this.drawLighting();
+    this.drawMinimap(arena, tributes, items, player);
   }
 
   private drawItems(items: Item[]) {
     const ctx = this.ctx;
     for (const item of items) {
-      // Glow under item
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.2)';
+      if (!this.visible(item.x, item.y, item.radius + 4)) continue;
+      const icon = item.type === 'weapon' ? item.weaponType ?? 'fists' : item.type;
+      const color = item.type === 'medkit' ? ALLY : item.type === 'arrows' ? '#d9ddcf' : GOLD;
+      const radius = item.type === 'weapon' ? 11.5 : 10;
+      const { x, y } = item;
+      ctx.fillStyle = '#101a14c9';
+      ellipse(ctx, x + 1, y + 3, radius + 1.5, radius + 0.5);
+      ctx.fill();
+      ctx.fillStyle = '#252921';
+      circle(ctx, x, y, radius);
+      ctx.fill();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      drawGameIcon(ctx, icon, x, y, radius * 1.45, color);
+    }
+  }
+
+  private drawAttack(tribute: Tribute) {
+    const ctx = this.ctx;
+    const windup = tribute.attackWindup;
+    if (windup) {
+      const weapon = WEAPONS[windup.weapon];
+      const progress = 1 - windup.remainingMs / weapon.windupMs;
+      ctx.save();
+      ctx.strokeStyle = `rgba(255, 154, 104, ${0.6 + progress * 0.4})`;
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([6, 4]);
       ctx.beginPath();
-      ctx.arc(item.x, item.y, item.radius + 4, 0, Math.PI * 2);
+      if (weapon.isRanged) {
+        ctx.moveTo(22, 0);
+        ctx.lineTo(155, 0);
+      } else {
+        const r = weapon.range + MELEE_HIT_PADDING;
+        ctx.arc(0, 0, r, -MELEE_HALF_ARC, MELEE_HALF_ARC);
+      }
+      ctx.stroke();
+      if (!weapon.isRanged) {
+        ctx.lineTo(0, 0);
+        ctx.closePath();
+        ctx.fillStyle = `rgba(252, 136, 79, ${0.08 + progress * 0.12})`;
+        ctx.fill();
+      }
+      ctx.restore();
+    } else if (tribute.swingProgress > 0) {
+      const range = tribute.attackWeapon.range + MELEE_HIT_PADDING;
+      ctx.beginPath();
+      ctx.arc(0, 0, range, -MELEE_HALF_ARC, MELEE_HALF_ARC);
+      ctx.strokeStyle = `rgba(255, 212, 142, ${tribute.swingProgress * 0.85})`;
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, 0, range - 5, -MELEE_HALF_ARC + 0.12, MELEE_HALF_ARC - 0.12);
+      ctx.strokeStyle = `rgba(255, 172, 105, ${tribute.swingProgress * 0.4})`;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+  }
+
+  private drawTributes(tributes: Tribute[], player: Tribute | undefined, time: number) {
+    const ctx = this.ctx;
+    for (const t of tributes) {
+      if (!t.alive || !this.visible(t.x, t.y, 170)) continue;
+      const isPlayer = t.id === player?.id;
+      const isAlly = t.id === player?.partnerId;
+      const teamColor = isPlayer ? GOLD : isAlly ? ALLY : '#e9e4cf';
+      const opacity = t.isStealthed ? (isPlayer || isAlly ? 0.65 : 0.25) : 1;
+      const stride = Math.sin(time * (t.isSprinting ? 0.021 : 0.015) + t.pedestalIndex) *
+        Math.min(4, Math.hypot(t.vx, t.vy) / 42);
+      ctx.save();
+      ctx.globalAlpha = opacity;
+      ctx.translate(t.x, t.y);
+
+      ctx.fillStyle = '#12160ec4';
+      ellipse(ctx, 3, 5, 19, 15, 0.25);
+      ctx.fill();
+      if (isPlayer || isAlly) {
+        ctx.strokeStyle = teamColor;
+        ctx.lineWidth = isPlayer ? 2.2 : 1.5;
+        ctx.setLineDash(isAlly ? [5, 4] : []);
+        circle(ctx, 0, 0, 21);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      ctx.save();
+      ctx.rotate(t.attackWindup?.angle ?? t.angle);
+      this.drawAttack(t);
+
+      ctx.fillStyle = '#212520';
+      ellipse(ctx, -9 + stride, -7, 8, 4, -0.12);
+      ctx.fill();
+      ellipse(ctx, -9 - stride, 7, 8, 4, 0.12);
       ctx.fill();
 
-      // Icon / item badge
-      let emoji = '📦';
-      if (item.type === 'weapon') {
-        if (item.weaponType === 'sword') emoji = '⚔️';
-        else if (item.weaponType === 'bow') emoji = '🏹';
-        else if (item.weaponType === 'knife') emoji = '🗡️';
-        else if (item.weaponType === 'spear') emoji = '🔱';
-      } else if (item.type === 'arrows') emoji = '🎯';
-      else if (item.type === 'bread') emoji = '🍞';
-      else if (item.type === 'medkit') emoji = '🩹';
+      ctx.fillStyle = t.districtInfo.color;
+      ellipse(ctx, -1, 0, 12, 15);
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#161e18';
+      ctx.stroke();
+      ctx.fillStyle = '#252b23';
+      ctx.beginPath();
+      ctx.roundRect(-13, -8.5, 11, 17, 3);
+      ctx.fill();
+      ctx.strokeStyle = '#121711';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.fillStyle = '#cdc8a172';
+      ctx.fillRect(-10, -5, 3, 10);
 
-      ctx.font = '18px sans-serif';
+      ctx.fillStyle = '#e1b68a';
+      circle(ctx, 10 + stride * 0.5, -10, 4.5);
+      ctx.fill();
+      circle(ctx, 10 - stride * 0.5, 10, 4.5);
+      ctx.fill();
+      if (t.weapon !== 'fists') {
+        drawGameIcon(ctx, t.weapon, 19, 8, t.weapon === 'knife' ? 15 : 21, '#fff0c9');
+      }
+
+      ctx.fillStyle = '#201b19';
+      ellipse(ctx, 1, 0, 8.5, 7.8);
+      ctx.fill();
+      ctx.fillStyle = '#d4a77f';
+      ellipse(ctx, 5, 0, 4, 5.6);
+      ctx.fill();
+      ctx.fillStyle = '#534033';
+      ellipse(ctx, 0, 0, 5.8, 6.8);
+      ctx.fill();
+      ctx.lineWidth = 1.3;
+      ctx.strokeStyle = '#896b52';
+      ctx.stroke();
+      ctx.restore();
+
+      const label = isPlayer ? `${t.name} · Du` : isAlly ? `${t.name} · Partner` : `D${t.districtId} · ${t.name}`;
+      ctx.font = tagFont;
+      const w = Math.ceil(ctx.measureText(label).width) + 16;
+      ctx.fillStyle = '#121915ed';
+      ctx.beginPath();
+      ctx.roundRect(-w / 2, -48, w, 19, 3);
+      ctx.fill();
+      ctx.fillStyle = teamColor;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(emoji, item.x, item.y);
-    }
-  }
-
-  private drawRocks(arena: Arena) {
-    const ctx = this.ctx;
-    for (const r of arena.rocks) {
-      // Shadow
-      ctx.fillStyle = 'rgba(0,0,0,0.3)';
-      ctx.beginPath();
-      ctx.ellipse(r.x + 4, r.y + 6, r.radius, r.radius * 0.7, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Rock
-      const grad = ctx.createRadialGradient(r.x - r.radius * 0.3, r.y - r.radius * 0.3, 2, r.x, r.y, r.radius);
-      grad.addColorStop(0, '#90a4ae');
-      grad.addColorStop(1, '#37474f');
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(r.x, r.y, r.radius, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-
-  private drawBushes(arena: Arena) {
-    const ctx = this.ctx;
-    ctx.fillStyle = 'rgba(46, 125, 50, 0.85)';
-    for (const b of arena.bushes) {
-      ctx.beginPath();
-      ctx.arc(b.x, b.y, b.radius, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#1b5e20';
-      ctx.lineWidth = 3;
-      ctx.stroke();
-    }
-  }
-
-  private drawTributes(tributes: Tribute[], activePlayer?: Tribute) {
-    const ctx = this.ctx;
-
-    for (const t of tributes) {
-      if (!t.alive) continue;
-
-      ctx.save();
-      ctx.translate(t.x, t.y);
-
-      // Stealth opacity if hidden in bush
-      if (t.isStealthed) {
-        // Player sees themselves clearly, but other tributes are semi-transparent
-        if (t.id === activePlayer?.id || t.id === activePlayer?.partnerId) {
-          ctx.globalAlpha = 0.65;
-        } else {
-          ctx.globalAlpha = 0.25;
-        }
-      }
-
-      // Shadow
-      ctx.fillStyle = 'rgba(0,0,0,0.35)';
-      ctx.beginPath();
-      ctx.ellipse(2, 6, 18, 12, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Rotate to tribute facing angle
-      ctx.rotate(t.angle);
-
-      // Attack swing arc visualization
-      if (t.swingProgress > 0) {
-        ctx.strokeStyle = `rgba(255, 215, 0, ${t.swingProgress * 0.8})`;
-        ctx.lineWidth = 5;
-        ctx.beginPath();
-        const wepRange = WEAPONS[t.weapon].range;
-        ctx.arc(0, 0, wepRange, -0.8, 0.8);
-        ctx.stroke();
-      }
-
-      // Hands and Weapon
-      ctx.fillStyle = '#ffcc80';
-      ctx.beginPath();
-      ctx.arc(14, -8, 5, 0, Math.PI * 2); // Right hand
-      ctx.arc(14, 8, 5, 0, Math.PI * 2);  // Left hand
-      ctx.fill();
-
-      // Weapon item visually held
-      const wep = WEAPONS[t.weapon];
-      ctx.fillStyle = wep.color;
-      if (t.weapon === 'sword') {
-        ctx.fillRect(14, -3, 24, 6);
-      } else if (t.weapon === 'spear') {
-        ctx.fillRect(10, -2, 34, 4);
-      } else if (t.weapon === 'bow') {
-        ctx.strokeStyle = '#8d6e63';
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.arc(16, 0, 14, -Math.PI / 2.2, Math.PI / 2.2);
-        ctx.stroke();
-      } else if (t.weapon === 'knife') {
-        ctx.fillRect(14, -2, 12, 4);
-      }
-
-      // Body (circle)
-      ctx.fillStyle = t.districtInfo.color;
-      ctx.beginPath();
-      ctx.arc(0, 0, 17, 0, Math.PI * 2);
-      ctx.fill();
-
-      // District outline ring
-      const isPlayerAlly = activePlayer && t.id === activePlayer.partnerId;
-      ctx.strokeStyle = t.isPlayer ? '#ffd700' : (isPlayerAlly ? '#00e676' : '#ffffff');
-      ctx.lineWidth = t.isPlayer ? 4 : 2;
-      ctx.stroke();
-
-      // Head
-      ctx.fillStyle = '#ffe0b2';
-      ctx.beginPath();
-      ctx.arc(0, 0, 11, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.restore(); // back to world coordinates
-
-      // Name & District tag above head
-      ctx.save();
-      ctx.translate(t.x, t.y);
-
-      ctx.font = 'bold 11px sans-serif';
-      ctx.textAlign = 'center';
-
-      let label = `${t.name} (D${t.districtId})`;
-      if (t.isPlayer) label = `⭐ ${t.name} (DU)`;
-      else if (activePlayer && t.id === activePlayer.partnerId) label = `🤝 ${t.name} (PARTNER)`;
-
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
-      ctx.fillRect(-50, -42, 100, 16);
-
-      ctx.fillStyle = t.isPlayer ? '#ffd700' : (isPlayerAlly ? '#69f0ae' : '#ffffff');
-      ctx.fillText(label, 0, -30);
-
-      // Mini Health Bar
-      const hpPct = Math.max(0, t.health / t.maxHealth);
-      const barW = 36;
-      ctx.fillStyle = 'rgba(0,0,0,0.6)';
-      ctx.fillRect(-barW / 2, -26, barW, 5);
-      ctx.fillStyle = hpPct > 0.5 ? '#4caf50' : (hpPct > 0.25 ? '#ff9800' : '#f44336');
-      ctx.fillRect(-barW / 2, -26, barW * hpPct, 5);
-
+      ctx.fillText(label, 0, -39);
+      const hp = Math.max(0, t.health / t.maxHealth);
+      ctx.fillStyle = '#1a2119';
+      ctx.fillRect(-w / 2 + 3, -30, w - 6, 2);
+      ctx.fillStyle = hp <= 0.25 ? DANGER : hp <= 0.5 ? GOLD : '#89be88';
+      ctx.fillRect(-w / 2 + 3, -30, (w - 6) * hp, 2);
       ctx.restore();
     }
   }
 
-  private drawProjectiles(projectiles: Projectile[]) {
+  private drawProjectiles(projectiles: Pick<Projectile, 'x' | 'y' | 'vx' | 'vy'>[]) {
     const ctx = this.ctx;
     for (const p of projectiles) {
+      if (!this.visible(p.x, p.y, 50)) continue;
       ctx.save();
       ctx.translate(p.x, p.y);
-      const angle = Math.atan2(p.vy, p.vx);
-      ctx.rotate(angle);
-
-      // Arrow shaft
-      ctx.strokeStyle = '#8d6e63';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(-14, 0);
-      ctx.lineTo(10, 0);
-      ctx.stroke();
-
-      // Arrow arrowhead
-      ctx.fillStyle = '#cfd8dc';
+      ctx.rotate(Math.atan2(p.vy, p.vx));
+      const trail = ctx.createLinearGradient(-46, 0, 0, 0);
+      trail.addColorStop(0, '#ffd38c00');
+      trail.addColorStop(1, '#ffd38c9e');
+      ctx.fillStyle = trail;
+      ctx.fillRect(-46, -1.2, 46, 2.4);
+      ctx.fillStyle = '#fff0c9';
       ctx.beginPath();
       ctx.moveTo(14, 0);
-      ctx.lineTo(8, -4);
-      ctx.lineTo(8, 4);
+      ctx.lineTo(6, -3.5);
+      ctx.lineTo(7.5, -1);
+      ctx.lineTo(-13, -1);
+      ctx.lineTo(-13, 1);
+      ctx.lineTo(7.5, 1);
+      ctx.lineTo(6, 3.5);
       ctx.closePath();
       ctx.fill();
-
-      // Feather fletching
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(-14, -3, 4, 6);
-
       ctx.restore();
-    }
-  }
-
-  private drawTrees(arena: Arena, activePlayer?: Tribute) {
-    const ctx = this.ctx;
-    for (const tree of arena.trees) {
-      // Tree trunk
-      ctx.fillStyle = '#4e342e';
-      ctx.beginPath();
-      ctx.arc(tree.x, tree.y, tree.trunkRadius, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Check if player is standing under this canopy
-      let alpha = 0.92;
-      if (activePlayer && Math.hypot(activePlayer.x - tree.x, activePlayer.y - tree.y) < tree.canopyRadius) {
-        alpha = 0.35; // see-through when player is under
-      }
-
-      // Canopy foliage
-      ctx.fillStyle = `rgba(27, 94, 32, ${alpha})`;
-      ctx.beginPath();
-      ctx.arc(tree.x, tree.y, tree.canopyRadius, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.strokeStyle = `rgba(46, 125, 50, ${alpha})`;
-      ctx.lineWidth = 4;
-      ctx.stroke();
     }
   }
 
@@ -448,114 +296,93 @@ export class CanvasRenderer {
     for (const part of particles) {
       ctx.fillStyle = part.color;
       ctx.globalAlpha = Math.max(0, part.alpha);
-      ctx.beginPath();
-      ctx.arc(part.x, part.y, part.radius, 0, Math.PI * 2);
+      const rotation = Math.atan2(part.vy, part.vx);
+      ellipse(ctx, part.x, part.y, part.radius * 1.25, part.radius * 0.78, rotation);
       ctx.fill();
     }
-    ctx.globalAlpha = 1.0;
+    ctx.globalAlpha = 1;
   }
 
   private drawFloatingTexts(floatingTexts: FloatingText[]) {
     const ctx = this.ctx;
+    ctx.save();
+    ctx.font = '700 15px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+    ctx.lineWidth = 3;
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = '#111b16';
     for (const ft of floatingTexts) {
-      ctx.save();
-      ctx.font = 'bold 16px sans-serif';
-      ctx.fillStyle = ft.color;
       ctx.globalAlpha = Math.max(0, ft.alpha);
-      ctx.textAlign = 'center';
-      ctx.shadowColor = '#000000';
-      ctx.shadowBlur = 4;
+      ctx.fillStyle = ft.color;
+      ctx.strokeText(ft.text, ft.x, ft.y);
       ctx.fillText(ft.text, ft.x, ft.y);
-      ctx.restore();
     }
-    ctx.globalAlpha = 1.0;
+    ctx.restore();
   }
 
-  private drawForcefield(arena: Arena) {
+  private drawForcefield(arena: Arena, time: number) {
     const ctx = this.ctx;
-    const pulse = 0.6 + 0.4 * Math.sin(performance.now() * 0.003);
-
+    const { centerX: x, centerY: y, radius } = arena;
+    const pulse = 0.45 + 0.14 * Math.sin(time * 0.003);
     ctx.save();
-    ctx.strokeStyle = `rgba(0, 229, 255, ${0.4 * pulse})`;
-    ctx.lineWidth = 14;
-    ctx.beginPath();
-    ctx.arc(arena.centerX, arena.centerY, arena.radius, 0, Math.PI * 2);
+    circle(ctx, x, y, radius);
+    ctx.strokeStyle = '#83d6c41b';
+    ctx.lineWidth = 20;
     ctx.stroke();
-
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 4;
+    ctx.strokeStyle = '#a2efdc6b';
+    ctx.lineWidth = 6;
+    ctx.stroke();
+    ctx.strokeStyle = `rgba(205, 255, 242, ${pulse})`;
+    ctx.lineWidth = 2;
+    ctx.setLineDash([11, 9]);
+    ctx.lineDashOffset = -time / 50 % 20;
     ctx.stroke();
     ctx.restore();
   }
 
-  private drawMinimap(arena: Arena, tributes: Tribute[], items: Item[], activePlayer?: Tribute) {
+  private drawLighting() {
     const ctx = this.ctx;
-    const size = 150;
-    const pad = 20;
-    const mmX = this.width - size - pad;
-    const mmY = pad;
+    if (!this.vignette) {
+      const x = this.width / 2;
+      const y = this.height / 2;
+      this.vignette = ctx.createRadialGradient(x, y, Math.min(x, y) * 0.42, x, y, Math.hypot(x, y));
+      this.vignette.addColorStop(0, '#11191000');
+      this.vignette.addColorStop(0.62, '#10171120');
+      this.vignette.addColorStop(1, '#090f0dc0');
+    }
+    ctx.fillStyle = this.vignette;
+    ctx.fillRect(0, 0, this.width, this.height);
+  }
 
+  private drawMinimap(arena: Arena, tributes: Tribute[], items: Item[], player?: Tribute) {
+    const ctx = this.ctx;
+    const compact = this.width <= 650 || this.height <= 480;
+    const radius = compact ? 44 : 65;
+    const pad = Math.min(28, Math.max(12, this.width * 0.02));
+    const x = this.width - pad - radius;
+    const y = pad + 48 + radius;
     ctx.save();
-    // Minimap circle mask
-    ctx.beginPath();
-    ctx.arc(mmX + size / 2, mmY + size / 2, size / 2, 0, Math.PI * 2);
-    ctx.clip();
-
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
-    ctx.fillRect(mmX, mmY, size, size);
-
-    const scale = size / (arena.radius * 2.1);
-    const toMmX = (wx: number) => mmX + size / 2 + (wx - arena.centerX) * scale;
-    const toMmY = (wy: number) => mmY + size / 2 + (wy - arena.centerY) * scale;
-
-    // Forcefield
-    ctx.strokeStyle = '#00e5ff';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(toMmX(arena.centerX), toMmY(arena.centerY), arena.radius * scale, 0, Math.PI * 2);
-    ctx.stroke();
-
-    // Cornucopia
-    ctx.fillStyle = '#ffd700';
-    ctx.beginPath();
-    ctx.arc(toMmX(arena.centerX), toMmY(arena.centerY), 6, 0, Math.PI * 2);
+    ctx.fillStyle = '#101814ef';
+    circle(ctx, x, y, radius);
     ctx.fill();
-
-    // Items
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.4)';
-    for (const it of items) {
-      ctx.fillRect(toMmX(it.x) - 1, toMmY(it.y) - 1, 2, 2);
-    }
-
-    // Tributes
-    for (const t of tributes) {
-      if (!t.alive) continue;
-      const isAlly = activePlayer && t.id === activePlayer.partnerId;
-      if (t.id === activePlayer?.id) {
-        ctx.fillStyle = '#ffd700'; // Player gold
-        ctx.beginPath();
-        ctx.arc(toMmX(t.x), toMmY(t.y), 4, 0, Math.PI * 2);
-        ctx.fill();
-      } else if (isAlly) {
-        ctx.fillStyle = '#00e676'; // Ally green
-        ctx.beginPath();
-        ctx.arc(toMmX(t.x), toMmY(t.y), 3.5, 0, Math.PI * 2);
-        ctx.fill();
-      } else {
-        ctx.fillStyle = '#ef5350'; // Enemy red
-        ctx.beginPath();
-        ctx.arc(toMmX(t.x), toMmY(t.y), 2.5, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-
-    ctx.restore();
-
-    // Minimap border
-    ctx.strokeStyle = '#ffd700';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(mmX + size / 2, mmY + size / 2, size / 2, 0, Math.PI * 2);
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = '#9a8960';
     ctx.stroke();
+
+    this.minimap.draw(ctx, arena, x, y, radius - 10, tributes, items, player);
+    const region = arena.regionAt(player?.alive ? player.x : this.cameraX, player?.alive ? player.y : this.cameraY);
+    if (!compact && region) {
+      ctx.font = '600 11px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = '#141c17';
+      ctx.lineWidth = 4;
+      ctx.strokeText(region.name, x, y + radius + 12);
+      ctx.fillStyle = '#f3eddc';
+      ctx.fillText(region.name, x, y + radius + 12);
+    }
+    ctx.restore();
   }
 }

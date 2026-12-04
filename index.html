@@ -4,135 +4,171 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Hungerspelen 2D - Panem Arena</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;700;900&family=Cinzel+Decorative:wght@700;900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./src/style.css">
 </head>
 <body>
   <!-- Canvas -->
   <canvas id="gameCanvas"></canvas>
 
-  <!-- LOBBY SCREEN -->
   <div id="lobbyScreen">
-    <!-- Animated ember particles -->
-    <div class="lobby-embers" id="lobbyEmbers"></div>
-
-    <div class="lobby-container">
-      <!-- Top ornament -->
-      <div class="ornament-top">
-        <div class="ornament-line"></div>
-        <div class="ornament-icon">&#x1F525;</div>
-        <div class="ornament-line"></div>
+    <header class="lobby-toolbar">
+      <div class="lobby-brand">
+        <span class="arena-mark" aria-hidden="true"></span>
+        <span>Panem Arena</span>
       </div>
-
-      <h1 class="game-title">
-        <span class="title-the">THE</span>
-        <span class="title-main">HUNGER GAMES</span>
-      </h1>
-      <p class="game-edition">De 74:e Hungerspelen</p>
-      <p class="game-subtitle">&ldquo;M&aring; oddsen alltid vara p&aring; er sida&rdquo;</p>
-
-      <!-- Golden divider -->
-      <div class="golden-divider"><span></span></div>
-
-      <!-- Game Mode Selection -->
-      <div class="mode-selector">
-        <button id="btnModeSolo" class="btn-mode active">
-          <span class="btn-mode-icon">&#x2694;&#xFE0F;</span>
-          <span class="btn-mode-label">Spela Solo</span>
-          <span class="btn-mode-desc">23 AI-tributer</span>
+      <div class="lobby-tools">
+        <button id="btnLobbyControls" class="lobby-tool" type="button" aria-haspopup="dialog" aria-controls="lobbyControls">
+          <span class="keyboard-icon" aria-hidden="true"></span>
+          Kontroller
         </button>
-        <button id="btnModeHost" class="btn-mode">
-          <span class="btn-mode-icon">&#x1F310;</span>
-          <span class="btn-mode-label">Skapa Rum</span>
-          <span class="btn-mode-desc">V&auml;rd f&ouml;r en arena</span>
-        </button>
-        <button id="btnModeJoin" class="btn-mode">
-          <span class="btn-mode-icon">&#x1F517;</span>
-          <span class="btn-mode-label">G&aring; med</span>
-          <span class="btn-mode-desc">Anslut till v&auml;rd</span>
+        <button id="btnLobbySound" class="lobby-tool" type="button" title="Stäng av ljud" aria-label="Stäng av ljud" aria-pressed="false">
+          <canvas id="lobbySoundIcon" width="40" height="40" aria-hidden="true"></canvas>
         </button>
       </div>
+    </header>
 
-      <!-- Host Room Code display -->
-      <div id="hostCodeSection" class="room-input-row" style="display: none;">
-        <span class="room-code-label">Din Rumskod:</span>
-        <input type="text" id="hostCodeDisplay" class="room-input" readonly value="..." style="cursor: pointer; width: 180px;">
-        <button id="btnCopyCode" class="btn-copy">Kopiera</button>
-      </div>
+    <main class="lobby-layout">
+      <section class="lobby-hero" aria-labelledby="gameTitle">
+        <div class="hero-frame" aria-hidden="true"></div>
+        <div class="hero-copy">
+          <p class="hero-edition">De 74:e Hungerspelen</p>
+          <h1 class="game-title" id="gameTitle"><span>Hunger</span> <span>Games</span></h1>
+          <p class="game-subtitle">”Må oddsen alltid vara på er sida.”</p>
+        </div>
+        <ul class="hero-stats" aria-label="Arenan i siffror">
+          <li><strong>12</strong> distrikt</li>
+          <li><strong>24</strong> tributer</li>
+        </ul>
+      </section>
 
-      <!-- Join Room Code input -->
-      <div id="joinCodeSection" class="room-input-row" style="display: none;">
-        <input type="text" id="joinCodeInput" class="room-input" placeholder="T.EX. PANEM-4821" style="width: 220px;">
-      </div>
+      <section class="lobby-setup" aria-labelledby="setupTitle">
+        <div class="lobby-container">
+          <h2 id="setupTitle">Förbered matchen</h2>
+          <div class="setup-section">
+            <h3 id="modeTitle" class="setup-label">Spelläge</h3>
+            <div class="mode-selector" role="group" aria-labelledby="modeTitle">
+              <button id="btnModeSolo" class="btn-mode active" type="button" aria-pressed="true">
+                <span>Solo</span><small>23 AI-tributer</small>
+              </button>
+              <button id="btnModeHost" class="btn-mode" type="button" aria-pressed="false" aria-controls="hostCodeSection">
+                <span>Skapa rum</span><small>Bjud in vänner</small>
+              </button>
+              <button id="btnModeJoin" class="btn-mode" type="button" aria-pressed="false" aria-controls="joinCodeSection">
+                <span>Gå med</span><small>Med rumskod</small>
+              </button>
+            </div>
 
-      <!-- District Selector -->
-      <div class="section-header">
-        <div class="golden-divider small"><span></span></div>
-        <h3 class="districts-title">V&auml;lj ditt Distrikt</h3>
-        <div class="golden-divider small"><span></span></div>
-      </div>
+            <div id="hostCodeSection" class="room-code" hidden>
+              <label for="hostCodeDisplay">Din rumskod</label>
+              <div class="room-input-row">
+                <input type="text" id="hostCodeDisplay" class="room-input" readonly>
+                <button id="btnCopyCode" class="lobby-tool" type="button" disabled>Kopiera</button>
+              </div>
+            </div>
+            <div id="joinCodeSection" class="room-code" hidden>
+              <label for="joinCodeInput">Värdens rumskod</label>
+              <input type="text" id="joinCodeInput" class="room-input" placeholder="PANEM-4821" autocomplete="off" spellcheck="false">
+            </div>
+            <p id="roomStatus" class="room-status" role="status" hidden></p>
+          </div>
 
-      <!-- Districts Grid -->
-      <div id="districtsGrid" class="districts-grid"></div>
+          <div class="setup-section">
+            <h3 id="districtsTitle" class="setup-label">Välj distrikt</h3>
+            <div id="districtsGrid" class="districts-grid" role="group" aria-labelledby="districtsTitle"></div>
+          </div>
 
-      <!-- Tribute Name & Gender Selector -->
-      <div class="tribute-select-row">
-        <label class="tribute-radio-label">
-          <input type="radio" name="tributeChoice" value="0" checked id="tribRadio0">
-          <span class="tribute-radio-custom"></span>
-          <span id="tribLabel0">Tribut 1</span>
-        </label>
-        <label class="tribute-radio-label">
-          <input type="radio" name="tributeChoice" value="1" id="tribRadio1">
-          <span class="tribute-radio-custom"></span>
-          <span id="tribLabel1">Tribut 2</span>
-        </label>
-      </div>
+          <div class="setup-section">
+            <div class="setup-heading">
+              <h3 id="tributesTitle" class="setup-label">Välj tribut</h3>
+              <span id="selectedDistrict" class="selected-district">Distrikt 12</span>
+            </div>
+            <div class="tribute-select-row" role="radiogroup" aria-labelledby="tributesTitle">
+              <label class="tribute-radio-label">
+                <input type="radio" name="tributeChoice" value="0" id="tribRadio0">
+                <span id="tribLabel0">Peeta</span>
+              </label>
+              <label class="tribute-radio-label">
+                <input type="radio" name="tributeChoice" value="1" checked id="tribRadio1">
+                <span id="tribLabel1">Katniss</span>
+              </label>
+            </div>
+            <dl class="tribute-preview" aria-live="polite">
+              <div><dt>Partner</dt><dd id="partnerInfo">Peeta</dd></div>
+              <div><dt>Distriktsbonus</dt><dd id="districtBonus">Överlevare: Expert med pilbåge och kamouflage i naturen.</dd></div>
+            </dl>
+          </div>
 
-      <!-- Partner Info -->
-      <div id="partnerInfo" class="partner-preview">
-        <span class="partner-icon">&#x1F91D;</span>
-        <span>Din allierade partner: Peeta Mellark (Distrikt 12)</span>
-      </div>
+          <button id="btnStartGame" class="btn-start" type="button">
+            <span id="startGameLabel">Kliv upp på startplattan</span>
+            <span class="start-arrow" aria-hidden="true"></span>
+          </button>
+        </div>
+      </section>
+    </main>
 
-      <!-- Start Button -->
-      <div class="start-section">
-        <button id="btnStartGame" class="btn-start">
-          <span class="btn-start-text">KLIV UPP P&Aring; STARTPLATTAN</span>
-        </button>
-        <p class="start-hint">Tryck f&ouml;r att tr&auml;da in i arenan</p>
-      </div>
-
-      <!-- Bottom ornament -->
-      <div class="ornament-bottom">
-        <div class="ornament-line"></div>
-        <span class="ornament-motto">PANEM TODAY &bull; PANEM TOMORROW &bull; PANEM FOREVER</span>
-        <div class="ornament-line"></div>
-      </div>
-    </div>
+    <dialog id="lobbyControls" class="lobby-controls" aria-labelledby="lobbyControlsTitle">
+      <header>
+        <h2 id="lobbyControlsTitle">Kontroller</h2>
+        <form method="dialog">
+          <button class="lobby-tool" autofocus>Stäng</button>
+        </form>
+      </header>
+      <dl>
+        <div><dt>Rör dig</dt><dd><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> / Piltangenter</dd></div>
+        <div><dt>Sikta</dt><dd>Muspekaren</dd></div>
+        <div><dt>Attackera</dt><dd>Vänsterklick</dd></div>
+        <div><dt>Spurta</dt><dd><kbd>Shift</kbd></dd></div>
+        <div><dt>Ät bröd</dt><dd><kbd>Q</kbd></dd></div>
+        <div><dt>Använd medicin</dt><dd><kbd>F</kbd></dd></div>
+        <div><dt>Arenakarta</dt><dd><kbd>M</kbd></dd></div>
+      </dl>
+    </dialog>
   </div>
 
   <!-- IN-GAME HUD -->
   <div id="hudOverlay" style="display: none;">
-    <!-- Top HUD -->
     <div class="hud-top">
-      <div class="alive-badge" id="aliveCounter">
-        &#x1F480; 24 / 24 TRIBUTER VID LIV
+      <div class="alive-badge">
+        <span class="alive-label">Tributer vid liv</span>
+        <strong id="aliveCounter">24 / 24</strong>
       </div>
 
-      <button id="btnToggleSound" class="btn-sound" title="Ljud p&aring;/av">&#x1F50A;</button>
+      <div class="hud-actions">
+        <button id="btnArenaMap" class="hud-button" aria-haspopup="dialog" aria-controls="arenaMap" aria-expanded="false" aria-keyshortcuts="M">
+          Karta <kbd>M</kbd>
+        </button>
+        <button id="btnLeaveGame" class="hud-button">Till lobbyn</button>
+        <button id="btnToggleSound" class="hud-button" title="Stäng av ljud" aria-label="Stäng av ljud" aria-pressed="false">
+          <canvas id="soundIcon" width="40" height="40" aria-hidden="true"></canvas>
+        </button>
+      </div>
+    </div>
+    <div class="hud-notices">
+      <div class="match-status">
+        <div id="countdownBox" class="countdown-box">
+          <div class="countdown-label">Start om</div>
+          <div class="countdown-number" id="countdownNum">10</div>
+          <div class="countdown-sub">Stå kvar på den minerade plattan</div>
+          <div class="countdown-hint">Sök förnödenheter vid platserna på kartan.</div>
+        </div>
+        <p id="spectatorStatus" class="spectator-status" role="status" hidden>Du blev eliminerad. Du kan följa matchen eller återvända till lobbyn.</p>
+      </div>
+      <div class="killfeed" id="killfeedList"></div>
     </div>
 
-    <!-- Countdown Center Box -->
-    <div id="countdownBox" class="countdown-box">
-      <div class="countdown-number" id="countdownNum">10</div>
-      <div class="countdown-sub">ST&Aring; KVAR P&Aring; STARTPLATTAN ELLER SPR&Auml;NGS!</div>
-    </div>
-
-    <!-- Killfeed -->
-    <div class="killfeed" id="killfeedList"></div>
+    <dialog id="arenaMap" aria-labelledby="arenaMapTitle">
+      <header class="map-header">
+        <h2 id="arenaMapTitle">Arenakarta</h2>
+        <button id="btnCloseMap" class="hud-button" autofocus>Stäng</button>
+      </header>
+      <canvas id="arenaMapCanvas" role="img" aria-label="Tallskogen i norr, Stenbrottet i nordost, Flodlägret i sydost, Höstängen i söder, Myrruinen i sydväst och Spegelsjön i nordväst."></canvas>
+      <ul class="map-legend">
+        <li><i class="map-you"></i>Du</li>
+        <li><i class="map-partner"></i>Partner</li>
+        <li><i class="map-enemy"></i>Fiender</li>
+        <li><i class="map-site"></i>Förråd</li>
+      </ul>
+    </dialog>
 
     <!-- Bottom HUD -->
     <div class="hud-bottom">
@@ -140,7 +176,7 @@
       <div class="player-stats-panel">
         <div class="bar-row">
           <div class="bar-label">
-            <span>H&auml;lsa</span>
+            <span>Hälsa</span>
             <span id="hpText">100 / 100</span>
           </div>
           <div class="bar-bg">
@@ -150,7 +186,7 @@
 
         <div class="bar-row">
           <div class="bar-label">
-            <span>Stamina [Shift f&ouml;r att spurta]</span>
+            <span>Stamina <kbd>Shift</kbd></span>
             <span id="staText">100%</span>
           </div>
           <div class="bar-bg">
@@ -159,31 +195,39 @@
         </div>
 
         <div class="partner-status-tag" id="partnerHudStatus">
-          &#x1F91D; Partner: Peeta Mellark - 100 HP
+          Partner · Peeta Mellark · 100 HP
         </div>
       </div>
 
       <!-- Quick Slots -->
       <div class="quick-slots">
         <!-- Equipped Weapon -->
-        <div class="slot-box">
-          <span class="slot-icon" id="hudWeaponIcon">&#x1F44A;</span>
-          <span class="slot-text" id="hudWeaponName">Bara h&auml;nder</span>
-          <span class="slot-count" id="hudAmmoCount"></span>
+        <div class="slot-box weapon-slot">
+          <canvas class="slot-icon" id="hudWeaponIcon" width="48" height="48" aria-hidden="true"></canvas>
+          <div class="slot-details">
+            <span class="slot-text" id="hudWeaponName">Bara händer</span>
+            <span class="slot-ammo" id="hudAmmoCount"></span>
+          </div>
         </div>
 
         <!-- Bread -->
-        <div class="slot-box" id="slotBread" title="Tryck [Q] f&ouml;r att &auml;ta">
-          <span class="slot-icon">&#x1F35E;</span>
-          <span class="slot-text">[Q] Br&ouml;d</span>
-          <span class="slot-count" id="hudBreadCount">0</span>
+        <div class="slot-box" id="slotBread" title="Tryck [Q] för att äta">
+          <canvas class="slot-icon" id="breadIcon" width="48" height="48" aria-hidden="true"></canvas>
+          <div class="slot-details">
+            <span class="slot-text">Bröd</span>
+            <span class="slot-count" id="hudBreadCount">0</span>
+          </div>
+          <kbd>Q</kbd>
         </div>
 
         <!-- Medkit -->
-        <div class="slot-box" id="slotMed" title="Tryck [F] f&ouml;r f&ouml;rsta hj&auml;lpen">
-          <span class="slot-icon">&#x1FA79;</span>
-          <span class="slot-text">[F] Medicin</span>
-          <span class="slot-count" id="hudMedCount">0</span>
+        <div class="slot-box" id="slotMed" title="Tryck [F] för första hjälpen">
+          <canvas class="slot-icon" id="medIcon" width="48" height="48" aria-hidden="true"></canvas>
+          <div class="slot-details">
+            <span class="slot-text">Medicin</span>
+            <span class="slot-count" id="hudMedCount">0</span>
+          </div>
+          <kbd>F</kbd>
         </div>
       </div>
     </div>
@@ -193,7 +237,7 @@
   <div id="endModal">
     <div class="end-card">
       <h2 class="end-title" id="endTitle">SEGRARE AV DE 74:E HUNGERSPELEN!</h2>
-      <p class="end-subtitle" id="endSubtitle">Endast en tribut &ouml;verlevde arenan.</p>
+      <p class="end-subtitle" id="endSubtitle">Endast en tribut överlevde arenan.</p>
       <button class="btn-restart" id="btnRestart">TILLBAKA TILL LOBBYN</button>
     </div>
   </div>

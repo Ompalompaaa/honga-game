@@ -20,6 +20,7 @@ Ett 2D överlevnads- och stridsspel inspirerat av Hungerspelen! Utvecklat med **
 * **Ymnighetshornet & Terräng:**
   * Svärd, jaktbågar & pilar, spjut, kastknivar, bröd och första hjälpen-paket.
   * Buskar där man kan **kamouflera sig** (blir halvt genomskinlig för fiender).
+  * En arena med sex namngivna områden med egna förråd. Följ stigarna till stenbrottet, utforska myrruinen eller ta bron till flodlägret.
   * Vattendrag som saktar ner rörelse, samt träd och klippor som ger skydd mot pilar.
 * **Kanonljud & Ljudeffekter:**
   * Procedurgenererat ljud med Web Audio API: Det ikoniska **kanonljudet (BOOM)** varje gång en tribut stupar, gonggong, explosioner, pilar och träffar.
@@ -40,6 +41,7 @@ Ett 2D överlevnads- och stridsspel inspirerat av Hungerspelen! Utvecklat med **
 | **Shift** | Spurta (kostar stamina) |
 | **Q** | Ät bröd (+25 HP & +stamina) |
 | **F** | Första hjälpen (+45 HP) |
+| **M** | Öppna eller stäng arenakartan |
 
 ---
 

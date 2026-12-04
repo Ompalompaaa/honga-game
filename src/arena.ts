@@ -1,4 +1,11 @@
-import { Pedestal, Item } from './types.ts';
+import type { Pedestal, Item } from './types.ts';
+import { WEAPONS } from './weapons.ts';
+import { ArenaNavigation } from './arena-navigation.ts';
+import {
+  ARENA_CENTER, ARENA_RADIUS, CLEARING_RADIUS, CROSSINGS, LANDMARK_ROCKS, REGIONS, STRUCTURES, TRAILS, WATERWAYS,
+  isOnCrossing, pathContains, seededRandom, segmentDistanceSquared
+} from './arena-layout.ts';
+import type { Circle, Point } from './arena-layout.ts';
 
 export interface Tree {
   x: number;
@@ -7,42 +14,79 @@ export interface Tree {
   canopyRadius: number;
 }
 
-export interface Rock {
-  x: number;
-  y: number;
-  radius: number;
-}
+type SceneryKind = 'tree' | 'bush' | 'rock';
+type LootKind = 'knife' | 'spear' | 'bow' | 'arrows' | 'bread' | 'medkit';
 
-export interface Bush {
-  x: number;
-  y: number;
-  radius: number;
-}
+const TAU = Math.PI * 2;
+const CELL_SIZE = 256;
+const LANDMARK_LOOT: Record<(typeof REGIONS)[number]['id'], LootKind[]> = {
+  pines: ['bow', 'arrows', 'bread', 'bread'],
+  quarry: ['spear', 'knife', 'medkit', 'bread'],
+  camp: ['spear', 'medkit', 'bread', 'bread'],
+  meadow: ['knife', 'bread', 'medkit', 'bread'],
+  ruins: ['knife', 'bow', 'arrows', 'medkit'],
+  lake: ['spear', 'arrows', 'bread', 'medkit']
+};
 
-export interface WaterBody {
-  x: number;
-  y: number;
-  radius: number;
+class CircleGrid {
+  private readonly cells = new Map<number, Circle[]>();
+  private maxRadius = 0;
+  private readonly stride = Math.ceil((ARENA_CENTER + ARENA_RADIUS) / CELL_SIZE) + 4;
+
+  add(circle: Circle) {
+    const x = Math.floor(circle.x / CELL_SIZE);
+    const y = Math.floor(circle.y / CELL_SIZE);
+    const key = y * this.stride + x;
+    const cell = this.cells.get(key);
+    if (cell) cell.push(circle);
+    else this.cells.set(key, [circle]);
+    this.maxRadius = Math.max(this.maxRadius, circle.radius);
+  }
+
+  *near(left: number, top: number, right: number, bottom: number) {
+    const padding = this.maxRadius;
+    const firstX = Math.floor((left - padding) / CELL_SIZE);
+    const lastX = Math.floor((right + padding) / CELL_SIZE);
+    const firstY = Math.floor((top - padding) / CELL_SIZE);
+    const lastY = Math.floor((bottom + padding) / CELL_SIZE);
+    for (let y = firstY; y <= lastY; y++) {
+      for (let x = firstX; x <= lastX; x++) {
+        const cell = this.cells.get(y * this.stride + x);
+        if (cell) yield* cell;
+      }
+    }
+  }
+
+  overlapping(x: number, y: number, radius: number) {
+    for (const circle of this.near(x - radius, y - radius, x + radius, y + radius)) {
+      if ((circle.x - x) ** 2 + (circle.y - y) ** 2 < (circle.radius + radius) ** 2) return circle;
+    }
+  }
 }
 
 export class Arena {
-  public centerX: number = 2000;
-  public centerY: number = 2000;
-  public radius: number = 1800; // Forcefield boundary
-  public pedestalCircleRadius: number = 340;
-  public cornucopiaRadius: number = 110;
+  public readonly centerX = ARENA_CENTER;
+  public readonly centerY = ARENA_CENTER;
+  public readonly radius = ARENA_RADIUS;
+  public readonly pedestalCircleRadius = 340;
+  public readonly cornucopiaRadius = 110;
+  public readonly navigation = new ArenaNavigation(this);
 
   public pedestals: Pedestal[] = [];
-  public trees: Tree[] = [];
-  public rocks: Rock[] = [];
-  public bushes: Bush[] = [];
-  public waterBodies: WaterBody[] = [];
+  public readonly trees: Tree[] = [];
+  public readonly rocks: Circle[] = [...LANDMARK_ROCKS];
+  public readonly bushes: Circle[] = [];
   public initialItems: Item[] = [];
 
-  constructor() {
+  private readonly solids = new CircleGrid();
+  private readonly cover = new CircleGrid();
+
+  constructor(seed = Math.floor(Math.random() * 2 ** 32)) {
     this.generatePedestals();
-    this.generateTerrain();
+    this.generateTerrain(seed);
     this.generateCornucopiaLoot();
+    this.generateForestLoot();
+    this.generateLandmarkLoot();
   }
 
   private generatePedestals() {
@@ -68,78 +112,63 @@ export class Arena {
     }
   }
 
-  private generateTerrain() {
-    // Deterministic pseudo-random seed or varied positions
-    // Clear zone around Cornucopia (radius 480)
-    const clearZoneRadius = 520;
+  private generateTerrain(seed: number) {
+    // Keep landmark positions fixed and use the match seed for natural cover.
+    for (const solid of [...STRUCTURES, ...this.rocks]) this.solids.add(solid);
 
-    // Lake on the North-West side
-    this.waterBodies = [
-      { x: this.centerX - 650, y: this.centerY - 500, radius: 260 },
-      { x: this.centerX - 820, y: this.centerY - 420, radius: 200 },
-      { x: this.centerX - 520, y: this.centerY - 680, radius: 180 }
-    ];
+    const random = seededRandom(seed);
+    for (let i = 0; i < 2900; i++) {
+      const angle = random() * TAU;
+      const distance = Math.sqrt(CLEARING_RADIUS ** 2 + random() * ((this.radius - 75) ** 2 - CLEARING_RADIUS ** 2));
+      const x = this.centerX + Math.cos(angle) * distance;
+      const y = this.centerY + Math.sin(angle) * distance;
 
-    // Forest of Trees (avoiding Cornucopia center clearing and deep water center)
-    const treeCount = 180;
-    for (let i = 0; i < treeCount; i++) {
-      const angle = Math.random() * Math.PI * 2;
-      const dist = clearZoneRadius + 50 + Math.random() * (this.radius - clearZoneRadius - 150);
-      const x = this.centerX + Math.cos(angle) * dist;
-      const y = this.centerY + Math.sin(angle) * dist;
+      const density = this.regionAt(x, y)?.density ?? [0.39, 0.24, 0.16];
+      const sample = random();
+      if (sample > density[0] + density[1] + density[2]) continue;
+      const kind: SceneryKind = sample < density[0] ? 'tree' : sample < density[0] + density[1] ? 'bush' : 'rock';
+      const radius = kind === 'tree' ? 16 + random() * 8 : kind === 'bush' ? 26 + random() * 21 : 18 + random() * 24;
+      if (REGIONS.some(region => (x - region.site.x) ** 2 + (y - region.site.y) ** 2 < 175 ** 2)) continue;
+      if (TRAILS.some(trail => pathContains(x, y, trail, 36 + radius))) continue;
+      if (WATERWAYS.some(water => pathContains(x, y, water.points, water.radius + radius * 0.7))) continue;
+      if (this.solids.overlapping(x, y, radius + 26) || this.cover.overlapping(x, y, radius * 0.6)) continue;
 
-      // Don't place inside lake center
-      const inWater = this.waterBodies.some(wb => Math.hypot(x - wb.x, y - wb.y) < wb.radius * 0.7);
-      if (!inWater) {
-        this.trees.push({
-          x,
-          y,
-          trunkRadius: 16 + Math.random() * 8,
-          canopyRadius: 42 + Math.random() * 24
-        });
+      const circle = { x, y, radius };
+      if (kind === 'tree') {
+        this.trees.push({ x, y, trunkRadius: radius, canopyRadius: 41 + random() * 26 });
+        this.solids.add(circle);
+      } else if (kind === 'bush') {
+        this.bushes.push(circle);
+        this.cover.add(circle);
+      } else {
+        this.rocks.push(circle);
+        this.solids.add(circle);
       }
     }
+  }
 
-    // Bushes for stealth/hiding (some in forest, some near perimeter)
-    const bushCount = 120;
-    for (let i = 0; i < bushCount; i++) {
-      const angle = Math.random() * Math.PI * 2;
-      const dist = clearZoneRadius - 80 + Math.random() * (this.radius - clearZoneRadius);
-      const x = this.centerX + Math.cos(angle) * dist;
-      const y = this.centerY + Math.sin(angle) * dist;
-      this.bushes.push({
-        x,
-        y,
-        radius: 32 + Math.random() * 16
-      });
+  public regionAt(x: number, y: number) {
+    let bestDistance = 1;
+    let result: (typeof REGIONS)[number] | undefined;
+    for (const region of REGIONS) {
+      const distance = ((x - region.ground.x) / region.width) ** 2 + ((y - region.ground.y) / region.height) ** 2;
+      if (distance >= bestDistance) continue;
+      bestDistance = distance;
+      result = region;
     }
-
-    // Boulders/Rocks for cover
-    const rockCount = 50;
-    for (let i = 0; i < rockCount; i++) {
-      const angle = Math.random() * Math.PI * 2;
-      const dist = clearZoneRadius + 30 + Math.random() * (this.radius - clearZoneRadius - 200);
-      const x = this.centerX + Math.cos(angle) * dist;
-      const y = this.centerY + Math.sin(angle) * dist;
-      this.rocks.push({
-        x,
-        y,
-        radius: 20 + Math.random() * 18
-      });
-    }
+    return result;
   }
 
   private generateCornucopiaLoot() {
     this.initialItems = [];
-    let idCounter = 1;
 
     // Swords near center mouth
     const swordAngles = [0, Math.PI / 2, Math.PI, (3 * Math.PI) / 2];
     swordAngles.forEach((a, idx) => {
       this.initialItems.push({
         id: `loot-sword-${idx}`,
-        x: this.centerX + Math.cos(a) * 90,
-        y: this.centerY + Math.sin(a) * 90,
+        x: this.centerX + Math.cos(a) * 130,
+        y: this.centerY + Math.sin(a) * 130,
         type: 'weapon',
         weaponType: 'sword',
         name: 'Karriärist-svärd',
@@ -168,7 +197,7 @@ export class Arena {
         y: this.centerY + Math.sin(a) * 145,
         type: 'arrows',
         name: 'Koger med pilar',
-        quantity: 12,
+        quantity: 8,
         radius: 15
       });
     });
@@ -219,58 +248,135 @@ export class Arena {
     }
   }
 
-  // Check collision with trees or rocks
+  private generateForestLoot() {
+    for (let sector = 0; sector < 12; sector++) {
+      const angle = (sector + 0.25) * Math.PI / 6 - Math.PI / 2;
+      const isMedkit = sector % 3 === 0;
+      this.placeForestLoot(angle, 680, {
+        id: `forest-pack-${sector}`,
+        type: isMedkit ? 'medkit' : 'bread',
+        name: isMedkit ? 'Första hjälpen-paket' : 'Distrikt-bröd',
+        quantity: 1,
+        radius: 16
+      });
+      if (sector % 2 === 0) {
+        this.placeForestLoot(angle + 0.14, 850, {
+          id: `forest-knife-${sector}`,
+          type: 'weapon',
+          weaponType: 'knife',
+          name: WEAPONS.knife.name,
+          quantity: 1,
+          radius: 16
+        });
+      }
+    }
+  }
+
+  private placeForestLoot(angle: number, startRadius: number, item: Omit<Item, 'x' | 'y'>) {
+    for (let radius = startRadius; radius < this.radius - 80; radius += 55) {
+      const x = this.centerX + Math.cos(angle) * radius;
+      const y = this.centerY + Math.sin(angle) * radius;
+      if (!this.canPlaceLoot(x, y)) continue;
+      this.initialItems.push({ ...item, x, y });
+      return;
+    }
+  }
+
+  private generateLandmarkLoot() {
+    const offsets = [[-75, -22], [50, 10], [-43, 78], [55, -67]];
+    for (const region of REGIONS) {
+      for (const [index, kind] of LANDMARK_LOOT[region.id].entries()) {
+        const [offsetX, offsetY] = offsets[index];
+        const item = this.landmarkItem(`landmark-${region.id}-${index}`, kind);
+        this.placeLandmarkLoot(region.site.x + offsetX, region.site.y + offsetY, item);
+      }
+    }
+    this.placeLandmarkLoot(this.centerX - 2040, this.centerY - 1340, this.landmarkItem('dock-cache', 'bread'));
+    this.placeLandmarkLoot(this.centerX + 2740, this.centerY + 2560, this.landmarkItem('river-cache', 'medkit'));
+  }
+
+  private landmarkItem(id: string, kind: LootKind): Omit<Item, 'x' | 'y'> {
+    if (kind === 'knife' || kind === 'spear' || kind === 'bow') {
+      return { id, type: 'weapon', weaponType: kind, name: WEAPONS[kind].name, quantity: 1, radius: 16 };
+    }
+    const name = kind === 'arrows' ? 'Koger med pilar' : kind === 'medkit' ? 'Första hjälpen-paket' : 'Distrikt-bröd';
+    return { id, type: kind, name, quantity: kind === 'arrows' ? 6 : 1, radius: 16 };
+  }
+
+  private placeLandmarkLoot(x: number, y: number, item: Omit<Item, 'x' | 'y'>) {
+    // Move around occupied parts of the site until the pickup is reachable.
+    for (let i = 0; i < 55; i++) {
+      const angle = i * 2.3999632297; // Golden angle
+      const radius = Math.sqrt(i) * 24;
+      const itemX = x + Math.cos(angle) * radius;
+      const itemY = y + Math.sin(angle) * radius;
+      if (!this.canPlaceLoot(itemX, itemY)) continue;
+      this.initialItems.push({ ...item, x: itemX, y: itemY });
+      return;
+    }
+  }
+
+  private canPlaceLoot(x: number, y: number) {
+    return !this.isInWater(x, y) && !this.isInsideBush(x, y) && !this.checkSolidCollision(x, y, 32).hit &&
+      !this.initialItems.some(item => (x - item.x) ** 2 + (y - item.y) ** 2 < 36 ** 2);
+  }
+
+  public hasLineOfSight(x: number, y: number, targetX: number, targetY: number): boolean {
+    if (x === targetX && y === targetY) return true;
+    return this.clearSegment({ x, y }, { x: targetX, y: targetY }, 0);
+  }
+
+  public hasMovementPath(from: Point, to: Point, radius: number): boolean {
+    const limit = (this.radius - radius) ** 2 + 1e-6;
+    if ((to.x - this.centerX) ** 2 + (to.y - this.centerY) ** 2 > limit) return false;
+    return this.clearSegment(from, to, radius);
+  }
+
+  private clearSegment(from: Point, to: Point, padding: number): boolean {
+    // Allow paths that start in contact with a solid after collision resolution.
+    const tolerance = padding > 0 ? 1e-6 : 0;
+    if (segmentDistanceSquared(this.centerX, this.centerY, from, to) < (this.cornucopiaRadius + padding) ** 2 - tolerance) return false;
+    const left = Math.min(from.x, to.x) - padding;
+    const top = Math.min(from.y, to.y) - padding;
+    const right = Math.max(from.x, to.x) + padding;
+    const bottom = Math.max(from.y, to.y) + padding;
+    for (const solid of this.solids.near(left, top, right, bottom)) {
+      if (segmentDistanceSquared(solid.x, solid.y, from, to) < (solid.radius + padding) ** 2 - tolerance) return false;
+    }
+    return true;
+  }
+
   public checkSolidCollision(x: number, y: number, radius: number): { hit: boolean; adjustX: number; adjustY: number } {
-    // 1. Forcefield boundary check
-    const distFromCenter = Math.hypot(x - this.centerX, y - this.centerY);
-    if (distFromCenter + radius > this.radius) {
-      const angle = Math.atan2(y - this.centerY, x - this.centerX);
-      const clampedX = this.centerX + Math.cos(angle) * (this.radius - radius);
-      const clampedY = this.centerY + Math.sin(angle) * (this.radius - radius);
-      return { hit: true, adjustX: clampedX, adjustY: clampedY };
+    const dx = x - this.centerX;
+    const dy = y - this.centerY;
+    const distance = Math.hypot(dx, dy);
+    const minDistance = this.cornucopiaRadius + radius;
+    const maxDistance = this.radius - radius;
+    if (distance < minDistance || distance > maxDistance) {
+      const limit = distance < minDistance ? minDistance : maxDistance;
+      return {
+        hit: true,
+        adjustX: this.centerX + (distance ? dx / distance : 1) * limit,
+        adjustY: this.centerY + (distance ? dy / distance : 0) * limit
+      };
     }
 
-    // 2. Cornucopia central sculpture collision
-    const distFromCornucopia = Math.hypot(x - this.centerX, y - this.centerY);
-    if (distFromCornucopia < this.cornucopiaRadius + radius) {
-      const angle = Math.atan2(y - this.centerY, x - this.centerX);
-      const pushX = this.centerX + Math.cos(angle) * (this.cornucopiaRadius + radius);
-      const pushY = this.centerY + Math.sin(angle) * (this.cornucopiaRadius + radius);
-      return { hit: true, adjustX: pushX, adjustY: pushY };
-    }
-
-    // 3. Tree trunks
-    for (const tree of this.trees) {
-      const d = Math.hypot(x - tree.x, y - tree.y);
-      if (d < tree.trunkRadius + radius) {
-        const angle = Math.atan2(y - tree.y, x - tree.x);
-        const pushX = tree.x + Math.cos(angle) * (tree.trunkRadius + radius);
-        const pushY = tree.y + Math.sin(angle) * (tree.trunkRadius + radius);
-        return { hit: true, adjustX: pushX, adjustY: pushY };
-      }
-    }
-
-    // 4. Rocks
-    for (const rock of this.rocks) {
-      const d = Math.hypot(x - rock.x, y - rock.y);
-      if (d < rock.radius + radius) {
-        const angle = Math.atan2(y - rock.y, x - rock.x);
-        const pushX = rock.x + Math.cos(angle) * (rock.radius + radius);
-        const pushY = rock.y + Math.sin(angle) * (rock.radius + radius);
-        return { hit: true, adjustX: pushX, adjustY: pushY };
-      }
-    }
-
-    return { hit: false, adjustX: x, adjustY: y };
+    const solid = this.solids.overlapping(x, y, radius);
+    if (!solid) return { hit: false, adjustX: x, adjustY: y };
+    const angle = Math.atan2(y - solid.y, x - solid.x);
+    return {
+      hit: true,
+      adjustX: solid.x + Math.cos(angle) * (solid.radius + radius),
+      adjustY: solid.y + Math.sin(angle) * (solid.radius + radius)
+    };
   }
 
-  // Check if inside a bush (for camouflage / stealth)
   public isInsideBush(x: number, y: number): boolean {
-    return this.bushes.some(b => Math.hypot(x - b.x, y - b.y) < b.radius);
+    return this.cover.overlapping(x, y, 0) !== undefined;
   }
 
-  // Check if in water (slows movement)
   public isInWater(x: number, y: number): boolean {
-    return this.waterBodies.some(w => Math.hypot(x - w.x, y - w.y) < w.radius);
+    return WATERWAYS.some(water => pathContains(x, y, water.points, water.radius)) &&
+      !CROSSINGS.some(crossing => isOnCrossing(x, y, crossing));
   }
 }

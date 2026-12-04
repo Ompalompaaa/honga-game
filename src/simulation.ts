@@ -1,8 +1,11 @@
 import { Arena } from './arena.ts';
 import { Tribute } from './tribute.ts';
-import { Projectile, Particle, FloatingText, Item, KillfeedEntry, WeaponType } from './types.ts';
-import { WEAPONS } from './weapons.ts';
+import type { AttackWindup, Projectile, Particle, FloatingText, Item, KillfeedEntry, PlayerInput } from './types.ts';
+import { MELEE_HALF_ARC, MELEE_HIT_PADDING, PROJECTILE_SPAWN_OFFSET, WEAPONS } from './weapons.ts';
 import { soundEngine } from './audio.ts';
+
+const COUNTDOWN_SECONDS = 10;
+const COMBAT_HIT_INTERVAL = 0.4;
 
 export class GameSimulation {
   public arena: Arena;
@@ -13,17 +16,17 @@ export class GameSimulation {
   public items: Item[] = [];
   public killfeed: KillfeedEntry[] = [];
 
-  public countdown: number = 10.0; // 10 seconds
+  public countdown: number = COUNTDOWN_SECONDS;
   public gameTime: number = 0;
   public isStarted: boolean = false;
   public gameOver: boolean = false;
   public winnerName: string | null = null;
   public winnerDistrict: number | null = null;
 
-  private lastBeepSecond: number = 11;
+  private lastBeepSecond: number = COUNTDOWN_SECONDS + 1;
 
-  constructor() {
-    this.arena = new Arena();
+  constructor(seed?: number) {
+    this.arena = new Arena(seed);
     this.items = [...this.arena.initialItems];
     this.createTributes();
   }
@@ -69,7 +72,18 @@ export class GameSimulation {
     return this.tributes.find(t => t.isPlayer);
   }
 
+  public applyInput(tribute: Tribute, input: PlayerInput, dt: number) {
+    if (!tribute.alive || this.gameOver) return;
+    tribute.angle = input.angle;
+    if (input.attack) this.prepareAttack(tribute, input.angle);
+    tribute.updateStamina(dt, input.sprint && (input.moveX !== 0 || input.moveY !== 0));
+    if (input.eatBread) tribute.eatBread();
+    if (input.useMed) tribute.useMedkit();
+    tribute.applyMovement(input.moveX, input.moveY, dt, this.arena);
+  }
+
   public update(dt: number) {
+    if (this.gameOver) return;
     this.gameTime += dt;
 
     // 1. Countdown & Landmines
@@ -100,16 +114,17 @@ export class GameSimulation {
       if (this.countdown <= 0) {
         this.countdown = 0;
         this.isStarted = true;
+        for (const pedestal of this.arena.pedestals) pedestal.hasMine = false;
         soundEngine.playGong();
         this.addFloatingText(this.arena.centerX, this.arena.centerY - 60, 'MÅ DE 74:E HUNGERSPELEN BÖRJA!', '#ffd700', 3.5);
       }
     }
 
-    // 2. Update AI tributes
+    const matchTime = this.isStarted ? Math.max(0, this.gameTime - COUNTDOWN_SECONDS) : -1;
     for (const t of this.tributes) {
       if (t.alive && !t.isPlayer && !t.isPeerPlayer) {
-        t.updateAI(dt, this.arena, this.tributes, this.items, this.countdown, (attacker, angle) => {
-          this.executeAttack(attacker, angle);
+        t.updateAI(dt, this.arena, this.tributes, this.items, matchTime, (attacker, angle) => {
+          this.prepareAttack(attacker, angle);
         });
       }
 
@@ -119,79 +134,48 @@ export class GameSimulation {
       }
     }
 
-    // 3. Update Projectiles
+    for (const t of this.tributes) {
+      if (!t.alive || !t.attackWindup) continue;
+      const attack = t.attackWindup;
+      attack.remainingMs -= dt * 1000;
+      if (attack.remainingMs <= 0) {
+        t.attackWindup = null;
+        this.resolveAttack(t, attack);
+      }
+    }
+
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
-      const p = this.projectiles[i];
-      const prevX = p.x;
-      const prevY = p.y;
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
-      p.distanceTraveled += Math.hypot(p.x - prevX, p.y - prevY);
-
-      // Check collision with trees or rocks
-      const solid = this.arena.checkSolidCollision(p.x, p.y, p.radius);
-      if (solid.hit || p.distanceTraveled >= p.maxDistance) {
-        this.createWoodHitParticles(p.x, p.y);
-        this.projectiles.splice(i, 1);
-        continue;
-      }
-
-      // Check hit with tributes
-      const owner = this.tributes.find(t => t.id === p.ownerId);
-      let hit = false;
-      for (const target of this.tributes) {
-        if (!target.alive || target.id === p.ownerId || (owner && target.id === owner.partnerId)) continue;
-        const d = Math.hypot(target.x - p.x, target.y - p.y);
-        if (d < (target.isStealthed ? 16 : 22)) {
-          hit = true;
-          this.createBloodParticles(target.x, target.y);
-          soundEngine.playHit();
-          this.addFloatingText(target.x, target.y - 20, `-${Math.round(p.damage)}`, '#ff3333');
-
-          const died = target.takeDamage(p.damage);
-          if (died) {
-            this.handleTributeDeath(target, `sköts av ${owner ? owner.name : 'en pil'}`);
-          }
-          break;
-        }
-      }
-
-      if (hit) {
-        this.projectiles.splice(i, 1);
-      }
+      if (this.advanceProjectile(this.projectiles[i], dt)) this.projectiles.splice(i, 1);
     }
 
     // 4. Update Item Pickups
     if (this.countdown <= 0) {
+      for (const item of this.items) {
+        if (item.awaitingClearance && !this.tributes.some(t => t.alive && Math.hypot(t.x - item.x, t.y - item.y) < 30)) {
+          item.awaitingClearance = false;
+        }
+      }
       for (const t of this.tributes) {
         if (!t.alive) continue;
+        const isBot = !t.isPlayer && !t.isPeerPlayer;
         for (let i = this.items.length - 1; i >= 0; i--) {
           const item = this.items[i];
-          const d = Math.hypot(t.x - item.x, t.y - item.y);
-          if (d < 30) {
-            this.pickupItem(t, item);
-            this.items.splice(i, 1);
-          }
+          if (item.awaitingClearance || item.weaponType === t.weapon || Math.hypot(t.x - item.x, t.y - item.y) >= 30) continue;
+          if (item.type === 'weapon' && (t.attackWindup || (isBot && !t.canEquipWeapon(item, this.items)))) continue;
+          this.items.splice(i, 1);
+          this.pickupItem(t, item);
         }
       }
     }
 
-    // 5. Update Particles
-    for (let i = this.particles.length - 1; i >= 0; i--) {
-      const part = this.particles[i];
-      part.x += part.vx * dt;
-      part.y += part.vy * dt;
-      part.alpha -= part.decay * dt;
-      if (part.alpha <= 0) {
-        this.particles.splice(i, 1);
-      }
-    }
+    this.updateParticles(dt);
 
     // 6. Update Floating Text
     for (let i = this.floatingTexts.length - 1; i >= 0; i--) {
       const ft = this.floatingTexts[i];
       ft.y -= 25 * dt;
-      ft.alpha -= 0.6 * dt;
+      ft.life -= dt;
+      ft.alpha = Math.min(1, ft.life / 0.5);
       if (ft.alpha <= 0) {
         this.floatingTexts.splice(i, 1);
       }
@@ -199,25 +183,66 @@ export class GameSimulation {
 
     // 7. Check Victory condition
     const living = this.tributes.filter(t => t.alive);
-    if (living.length <= 1 && !this.gameOver && this.isStarted) {
+    const survivor = living[0];
+    if (this.isStarted && (!survivor || living.every(t => t.districtId === survivor.districtId))) {
       this.gameOver = true;
-      if (living.length === 1) {
-        this.winnerName = living[0].name;
-        this.winnerDistrict = living[0].districtId;
+      if (survivor) {
+        this.winnerName = living.map(t => t.name).join(' och ');
+        this.winnerDistrict = survivor.districtId;
       }
     }
   }
 
-  public executeAttack(tribute: Tribute, targetAngle: number) {
-    if (!tribute.alive) return;
-    const wep = WEAPONS[tribute.weapon];
-    const now = performance.now();
-    tribute.lastAttackTime = now;
-    tribute.swingProgress = 1.0;
+  public updateParticles(dt: number) {
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const part = this.particles[i];
+      part.x += part.vx * dt;
+      part.y += part.vy * dt;
+      part.alpha -= part.decay * dt;
+      if (part.alpha <= 0) this.particles.splice(i, 1);
+    }
+  }
+
+  private advanceProjectile(projectile: Projectile, dt: number): boolean {
+    const p = projectile;
+    const owner = this.tributes.find(t => t.id === p.ownerId);
+    const speed = Math.hypot(p.vx, p.vy);
+    const distance = Math.min(speed * dt, p.maxDistance - p.distanceTraveled);
+    // Sample along the flight path so slower frames cannot skip over targets or cover.
+    const steps = Math.max(1, Math.ceil(distance / 8));
+    const step = distance / steps;
+    for (let i = 0; i < steps; i++) {
+      p.x += p.vx / speed * step;
+      p.y += p.vy / speed * step;
+      p.distanceTraveled += step;
+      if (this.arena.checkSolidCollision(p.x, p.y, p.radius).hit) {
+        this.createWoodHitParticles(p.x, p.y);
+        return true;
+      }
+      const target = this.tributes.find(t => t.alive && t.id !== p.ownerId && t.id !== owner?.partnerId &&
+        Math.hypot(t.x - p.x, t.y - p.y) < (t.isStealthed ? 16 : 22));
+      if (target) {
+        this.damageTribute(target, p.damage, `sköts av ${owner?.name ?? 'en pil'}`);
+        return true;
+      }
+    }
+    return p.maxDistance - p.distanceTraveled < 0.001;
+  }
+
+  private prepareAttack(tribute: Tribute, angle: number) {
+    if (!tribute.alive || !this.isStarted || this.gameOver || tribute.attackWindup || this.gameTime < tribute.nextAttackTime) return;
+    const weapon = tribute.attackWeapon;
+    tribute.attackWindup = { weapon: weapon.type, angle, remainingMs: weapon.windupMs };
+    tribute.nextAttackTime = this.gameTime + weapon.attackCooldownMs / 1000;
+  }
+
+  private resolveAttack(tribute: Tribute, attack: AttackWindup) {
+    const wep = WEAPONS[attack.weapon];
+    const targetAngle = attack.angle;
+    tribute.swingProgress = wep.isRanged ? 0 : 1;
     tribute.angle = targetAngle;
 
     if (wep.isRanged) {
-      if (tribute.arrows <= 0) return;
       tribute.arrows--;
       soundEngine.playArrowShoot();
 
@@ -227,8 +252,8 @@ export class GameSimulation {
       this.projectiles.push({
         id: `proj-${Math.random()}`,
         ownerId: tribute.id,
-        x: tribute.x + Math.cos(targetAngle) * 20,
-        y: tribute.y + Math.sin(targetAngle) * 20,
+        x: tribute.x + Math.cos(targetAngle) * PROJECTILE_SPAWN_OFFSET,
+        y: tribute.y + Math.sin(targetAngle) * PROJECTILE_SPAWN_OFFSET,
         vx: Math.cos(targetAngle) * speed,
         vy: Math.sin(targetAngle) * speed,
         damage,
@@ -246,30 +271,28 @@ export class GameSimulation {
       for (const target of this.tributes) {
         if (!target.alive || target.id === tribute.id || target.id === tribute.partnerId) continue;
         const d = Math.hypot(target.x - tribute.x, target.y - tribute.y);
-        if (d <= wep.range + 18) {
+        if (d <= wep.range + MELEE_HIT_PADDING) {
           const angleToTarget = Math.atan2(target.y - tribute.y, target.x - tribute.x);
-          let diff = Math.abs(angleToTarget - targetAngle);
-          while (diff > Math.PI) diff = Math.abs(diff - Math.PI * 2);
+          const diff = Math.atan2(Math.sin(angleToTarget - targetAngle), Math.cos(angleToTarget - targetAngle));
 
-          if (diff < 1.1) {
-            // Hit!
-            soundEngine.playHit();
-            this.createBloodParticles(target.x, target.y);
-
-            // Knockback
+          if (Math.abs(diff) < MELEE_HALF_ARC && this.arena.hasLineOfSight(tribute.x, tribute.y, target.x, target.y) &&
+              this.damageTribute(target, baseDamage, `eliminerades av ${tribute.name}`)) {
             target.vx += Math.cos(angleToTarget) * 120;
             target.vy += Math.sin(angleToTarget) * 120;
-
-            const died = target.takeDamage(baseDamage);
-            this.addFloatingText(target.x, target.y - 20, `-${Math.round(baseDamage)}`, '#ff4444');
-
-            if (died) {
-              this.handleTributeDeath(target, `eliminerades av ${tribute.name}`);
-            }
           }
         }
       }
     }
+  }
+
+  private damageTribute(target: Tribute, damage: number, cause: string) {
+    if (this.gameTime - target.lastCombatHitTime < COMBAT_HIT_INTERVAL) return false;
+    target.lastCombatHitTime = this.gameTime;
+    this.createBloodParticles(target.x, target.y);
+    soundEngine.playHit();
+    this.addFloatingText(target.x, target.y - 20, `-${Math.round(damage)}`, '#ff4444');
+    if (target.takeDamage(damage)) this.handleTributeDeath(target, cause);
+    return true;
   }
 
   private pickupItem(tribute: Tribute, item: Item) {
@@ -279,13 +302,14 @@ export class GameSimulation {
       if (tribute.weapon !== 'fists') {
         this.items.push({
           id: `dropped-${Math.random()}`,
-          x: tribute.x + (Math.random() * 20 - 10),
-          y: tribute.y + (Math.random() * 20 - 10),
+          x: item.x,
+          y: item.y,
           type: 'weapon',
           weaponType: tribute.weapon,
           name: WEAPONS[tribute.weapon].name,
           quantity: 1,
-          radius: 16
+          radius: 16,
+          awaitingClearance: true
         });
       }
       tribute.weapon = item.weaponType;
@@ -303,6 +327,7 @@ export class GameSimulation {
   }
 
   public handleTributeDeath(tribute: Tribute, cause: string) {
+    tribute.attackWindup = null;
     // Iconic cannon shot!
     soundEngine.playCannon();
 

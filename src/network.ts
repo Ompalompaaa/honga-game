@@ -1,231 +1,192 @@
-import { Peer, DataConnection } from 'peerjs';
-import { Tribute } from './tribute.ts';
-import { GameSimulation } from './simulation.ts';
+import { Peer } from 'peerjs';
+import type { DataConnection } from 'peerjs';
+import type { GameSimulation } from './simulation.ts';
+import type { Tribute } from './tribute.ts';
+import type { FloatingText, Item, KillfeedEntry, PlayerInput, Projectile } from './types.ts';
 
-export interface PlayerInputPacket {
-  type: 'INPUT';
-  moveX: number;
-  moveY: number;
-  sprint: boolean;
-  angle: number;
-  attack: boolean;
-  useMed: boolean;
-  eatBread: boolean;
-}
-
-export interface JoinRequestPacket {
-  type: 'JOIN_REQ';
-  name: string;
+export interface JoinRequest {
   districtId: number;
   tributeIndex: number;
 }
 
-export interface SyncStatePacket {
-  type: 'SYNC';
+export interface StartPacket {
+  type: 'START';
+  seed: number;
+  state: SyncState;
+}
+
+export interface SyncState {
   countdown: number;
   gameTime: number;
   gameOver: boolean;
   winnerName: string | null;
   winnerDistrict: number | null;
-  tributes: {
-    id: string;
-    x: number;
-    y: number;
-    angle: number;
-    health: number;
-    stamina: number;
-    weapon: string;
-    arrows: number;
-    medkits: number;
-    bread: number;
-    alive: boolean;
-    isSprinting: boolean;
-    swingProgress: number;
-    isStealthed: boolean;
-  }[];
-  items: {
-    id: string;
-    x: number;
-    y: number;
-    type: string;
-    weaponType?: string;
-    name: string;
-    quantity: number;
-    radius: number;
-  }[];
-  projectiles: {
-    id: string;
-    x: number;
-    y: number;
-    radius: number;
-    color: string;
-  }[];
-  killfeed: {
-    id: string;
-    text: string;
-    victimName: string;
-    victimDistrict: number;
-    isCannon: boolean;
-    timestamp: number;
-  }[];
+  explodedPedestals: number[];
+  tributes: Pick<Tribute, 'id' | 'x' | 'y' | 'angle' | 'health' | 'stamina' | 'weapon' | 'arrows' |
+    'medkits' | 'bread' | 'alive' | 'isSprinting' | 'swingProgress' | 'attackWindup' | 'isStealthed'>[];
+  items: Item[];
+  projectiles: Pick<Projectile, 'x' | 'y' | 'vx' | 'vy'>[];
+  floatingTexts: FloatingText[];
+  killfeed: KillfeedEntry[];
 }
 
-export type NetworkPacket = PlayerInputPacket | JoinRequestPacket | SyncStatePacket;
+function isJoinRequest(data: Record<string, unknown>): data is Record<string, unknown> & JoinRequest {
+  const { districtId, tributeIndex } = data;
+  return typeof districtId === 'number' && Number.isInteger(districtId) && districtId >= 1 && districtId <= 12 &&
+    (tributeIndex === 0 || tributeIndex === 1);
+}
+
+function isPlayerInput(data: Record<string, unknown>): data is Record<string, unknown> & PlayerInput {
+  const { moveX, moveY, angle, sprint, attack, eatBread, useMed } = data;
+  return [moveX, moveY].every(axis => axis === -1 || axis === 0 || axis === 1) &&
+    typeof angle === 'number' && Math.abs(angle) <= Math.PI &&
+    [sprint, attack, eatBread, useMed].every(flag => typeof flag === 'boolean');
+}
+
+function snapshot(sim: GameSimulation): SyncState {
+  return {
+    countdown: sim.countdown,
+    gameTime: sim.gameTime,
+    gameOver: sim.gameOver,
+    winnerName: sim.winnerName,
+    winnerDistrict: sim.winnerDistrict,
+    explodedPedestals: sim.arena.pedestals.filter(p => p.exploded).map(p => p.index),
+    tributes: sim.tributes.map(t => ({
+      id: t.id, x: t.x, y: t.y, angle: t.angle, health: t.health, stamina: t.stamina,
+      weapon: t.weapon, arrows: t.arrows, medkits: t.medkits, bread: t.bread, alive: t.alive,
+      isSprinting: t.isSprinting, swingProgress: t.swingProgress, isStealthed: t.isStealthed,
+      attackWindup: t.attackWindup && { ...t.attackWindup }
+    })),
+    items: sim.items,
+    projectiles: sim.projectiles.map(({ x, y, vx, vy }) => ({ x, y, vx, vy })),
+    floatingTexts: sim.floatingTexts,
+    killfeed: sim.killfeed
+  };
+}
 
 export class NetworkManager {
-  public peer: Peer | null = null;
-  public connections: Map<string, DataConnection> = new Map();
-  public hostConn: DataConnection | null = null;
+  private peer: Peer | null = null;
+  private connections = new Map<string, DataConnection>();
+  private hostConn: DataConnection | null = null;
+  private connectionTimeout?: ReturnType<typeof setTimeout>;
 
-  public isHost: boolean = false;
-  public isConnected: boolean = false;
-  public roomCode: string = '';
+  public onClientJoining?: (peerId: string, request: JoinRequest) => string | undefined;
+  public onClientLeft?: (peerId: string) => void;
+  public onClientInput?: (peerId: string, input: PlayerInput) => void;
+  public onStart?: (packet: StartPacket) => void;
+  public onStateSync?: (state: SyncState) => void;
 
-  public onPeerOpen?: (id: string) => void;
-  public onClientJoined?: (conn: DataConnection, req: JoinRequestPacket) => void;
-  public onStateSync?: (packet: SyncStatePacket) => void;
-  public onClientInput?: (peerId: string, input: PlayerInputPacket) => void;
+  public initHost(onReady: (code: string) => void, onError: (message: string) => void) {
+    this.disconnect();
+    const roomCode = `panem-${Math.floor(1000 + Math.random() * 9000)}`;
+    const peer = this.peer = new Peer(roomCode);
+    const fail = this.watchConnection(peer, onError);
 
-  public initHost(onReady: (code: string) => void) {
-    this.isHost = true;
-    // Generate clean 5-letter room code or let PeerJS assign an ID
-    const randomSuffix = Math.floor(1000 + Math.random() * 9000);
-    const customId = `panem-${randomSuffix}`;
-
-    this.peer = new Peer(customId);
-
-    this.peer.on('open', (id) => {
-      this.roomCode = id;
-      this.isConnected = true;
+    peer.on('open', (id) => {
+      if (this.peer !== peer) return;
+      clearTimeout(this.connectionTimeout);
       onReady(id);
-      if (this.onPeerOpen) this.onPeerOpen(id);
     });
 
-    this.peer.on('connection', (conn) => {
-      conn.on('open', () => {
-        this.connections.set(conn.peer, conn);
-      });
-
+    peer.on('connection', (conn) => {
+      if (this.peer !== peer) return;
       conn.on('data', (data) => {
-        const packet = data as NetworkPacket;
-        if (packet.type === 'JOIN_REQ') {
-          if (this.onClientJoined) this.onClientJoined(conn, packet);
-        } else if (packet.type === 'INPUT') {
-          if (this.onClientInput) this.onClientInput(conn.peer, packet);
+        if (this.peer !== peer || !data || typeof data !== 'object') return;
+        const packet = data as Record<string, unknown>;
+        const accepted = this.connections.get(conn.peer);
+        if (packet.type === 'JOIN_REQ' && !accepted && isJoinRequest(packet) && this.onClientJoining) {
+          const reason = this.onClientJoining(conn.peer, packet);
+          if (reason) {
+            conn.send({ type: 'REJECT', reason });
+          } else {
+            this.connections.set(conn.peer, conn);
+            conn.send({ type: 'JOINED' });
+          }
+        } else if (packet.type === 'INPUT' && accepted === conn && isPlayerInput(packet)) {
+          this.onClientInput?.(conn.peer, packet);
         }
       });
-
-      conn.on('close', () => {
+      const remove = () => {
+        if (this.peer !== peer || this.connections.get(conn.peer) !== conn) return;
         this.connections.delete(conn.peer);
-      });
+        this.onClientLeft?.(conn.peer);
+      };
+      conn.on('close', remove);
+      conn.on('error', remove);
     });
-
-    this.peer.on('error', (err) => {
-      console.warn('PeerJS Host Error:', err);
+    peer.on('error', (error) => {
+      if (error.type === 'peer-unavailable') return;
+      fail(error.message);
     });
   }
 
-  public initClient(hostCode: string, joinReq: JoinRequestPacket, onConnected: () => void, onError: (err: any) => void) {
-    this.isHost = false;
-    this.peer = new Peer();
-
-    this.peer.on('open', (_id) => {
-      const conn = this.peer!.connect(hostCode);
-      this.hostConn = conn;
-
+  public initClient(hostCode: string, request: JoinRequest, onJoined: () => void, onError: (message: string) => void) {
+    this.disconnect();
+    const peer = this.peer = new Peer();
+    const fail = this.watchConnection(peer, onError);
+    let joined = false;
+    peer.on('open', () => {
+      if (this.peer !== peer) return;
+      const conn = this.hostConn = peer.connect(hostCode, { reliable: true });
       conn.on('open', () => {
-        this.isConnected = true;
-        conn.send(joinReq);
-        onConnected();
+        if (this.peer === peer) conn.send({ type: 'JOIN_REQ', ...request });
       });
-
       conn.on('data', (data) => {
-        const packet = data as NetworkPacket;
-        if (packet.type === 'SYNC') {
-          if (this.onStateSync) this.onStateSync(packet);
+        if (this.peer !== peer || !data || typeof data !== 'object') return;
+        const packet = data as { type?: string; reason?: string; state?: SyncState };
+        if (packet.type === 'REJECT') {
+          fail(packet.reason || 'Värden nekade anslutningen.');
+        } else if (packet.type === 'JOINED' && !joined) {
+          joined = true;
+          clearTimeout(this.connectionTimeout);
+          onJoined();
+        } else if (packet.type === 'START' && joined && packet.state) {
+          this.onStart?.(data as StartPacket);
+        } else if (packet.type === 'SYNC' && joined && packet.state) {
+          this.onStateSync?.(packet.state);
         }
       });
-
-      conn.on('error', (err) => {
-        onError(err);
-      });
-
-      conn.on('close', () => {
-        this.isConnected = false;
-      });
+      conn.on('error', (error) => fail(error.message));
+      conn.on('close', () => fail('Anslutningen till värden bröts.'));
     });
-
-    this.peer.on('error', (err) => {
-      onError(err);
-    });
+    peer.on('error', (error) => fail(error.type === 'peer-unavailable' ? 'Rummet hittades inte.' : error.message));
   }
 
-  public sendInputToHost(input: PlayerInputPacket) {
-    if (this.hostConn && this.hostConn.open) {
-      this.hostConn.send(input);
-    }
+  private watchConnection(peer: Peer, onError: (message: string) => void) {
+    const fail = (message: string) => {
+      if (this.peer !== peer) return;
+      this.disconnect();
+      onError(message);
+    };
+    this.connectionTimeout = setTimeout(() => fail('Anslutningen tog för lång tid.'), 12_000);
+    peer.on('disconnected', () => fail('Anslutningen till rumstjänsten bröts.'));
+    return fail;
+  }
+
+  public sendInput(input: PlayerInput) {
+    if (this.hostConn?.open) this.hostConn.send({ type: 'INPUT', ...input });
+  }
+
+  public startMatch(seed: number, sim: GameSimulation) {
+    this.broadcast({ type: 'START', seed, state: snapshot(sim) });
   }
 
   public broadcastSync(sim: GameSimulation) {
-    if (!this.isHost || this.connections.size === 0) return;
+    if (this.connections.size > 0) this.broadcast({ type: 'SYNC', state: snapshot(sim) });
+  }
 
-    const packet: SyncStatePacket = {
-      type: 'SYNC',
-      countdown: sim.countdown,
-      gameTime: sim.gameTime,
-      gameOver: sim.gameOver,
-      winnerName: sim.winnerName,
-      winnerDistrict: sim.winnerDistrict,
-      tributes: sim.tributes.map(t => ({
-        id: t.id,
-        x: t.x,
-        y: t.y,
-        angle: t.angle,
-        health: t.health,
-        stamina: t.stamina,
-        weapon: t.weapon,
-        arrows: t.arrows,
-        medkits: t.medkits,
-        bread: t.bread,
-        alive: t.alive,
-        isSprinting: t.isSprinting,
-        swingProgress: t.swingProgress,
-        isStealthed: t.isStealthed
-      })),
-      items: sim.items.map(it => ({
-        id: it.id,
-        x: it.x,
-        y: it.y,
-        type: it.type,
-        weaponType: it.weaponType,
-        name: it.name,
-        quantity: it.quantity,
-        radius: it.radius
-      })),
-      projectiles: sim.projectiles.map(p => ({
-        id: p.id,
-        x: p.x,
-        y: p.y,
-        radius: p.radius,
-        color: p.color
-      })),
-      killfeed: sim.killfeed
-    };
-
-    for (const [_peerId, conn] of this.connections) {
-      if (conn.open) {
-        conn.send(packet);
-      }
+  private broadcast(packet: StartPacket | { type: 'SYNC'; state: SyncState }) {
+    for (const conn of this.connections.values()) {
+      if (conn.open) conn.send(packet);
     }
   }
 
   public disconnect() {
-    if (this.peer) {
-      this.peer.destroy();
-      this.peer = null;
-    }
+    clearTimeout(this.connectionTimeout);
+    const peer = this.peer;
+    this.peer = null;
     this.connections.clear();
     this.hostConn = null;
-    this.isConnected = false;
+    peer?.destroy();
   }
 }

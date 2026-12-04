@@ -1,11 +1,16 @@
-import { WeaponDef, WeaponType } from './types.ts';
+import type { WeaponDef, WeaponType } from './types.ts';
+
+export const MELEE_HIT_PADDING = 18;
+export const MELEE_HALF_ARC = 1.1;
+export const PROJECTILE_SPAWN_OFFSET = 20;
 
 export const WEAPONS: Record<WeaponType, WeaponDef> = {
   fists: {
     type: 'fists',
     name: 'Bara händer',
-    damage: 12,
-    attackCooldownMs: 400,
+    damage: 8,
+    windupMs: 320,
+    attackCooldownMs: 900,
     range: 38,
     isRanged: false,
     icon: '👊',
@@ -14,8 +19,9 @@ export const WEAPONS: Record<WeaponType, WeaponDef> = {
   knife: {
     type: 'knife',
     name: 'Kast- & jaktkniv',
-    damage: 24,
-    attackCooldownMs: 320,
+    damage: 15,
+    windupMs: 380,
+    attackCooldownMs: 950,
     range: 48,
     isRanged: false,
     icon: '🗡️',
@@ -24,8 +30,9 @@ export const WEAPONS: Record<WeaponType, WeaponDef> = {
   sword: {
     type: 'sword',
     name: 'Karriärist-svärd',
-    damage: 40,
-    attackCooldownMs: 520,
+    damage: 24,
+    windupMs: 500,
+    attackCooldownMs: 1250,
     range: 70,
     isRanged: false,
     icon: '⚔️',
@@ -34,8 +41,9 @@ export const WEAPONS: Record<WeaponType, WeaponDef> = {
   spear: {
     type: 'spear',
     name: 'Kustfolkets spjut',
-    damage: 34,
-    attackCooldownMs: 580,
+    damage: 21,
+    windupMs: 510,
+    attackCooldownMs: 1300,
     range: 92,
     isRanged: false,
     icon: '🔱',
@@ -44,11 +52,12 @@ export const WEAPONS: Record<WeaponType, WeaponDef> = {
   bow: {
     type: 'bow',
     name: 'Jaktbåge & pilar',
-    damage: 48,
-    attackCooldownMs: 750,
+    damage: 28,
+    windupMs: 600,
+    attackCooldownMs: 1500,
     range: 800,
     isRanged: true,
-    projectileSpeed: 820,
+    projectileSpeed: 590,
     ammoCost: 1,
     icon: '🏹',
     color: '#8d6e63'

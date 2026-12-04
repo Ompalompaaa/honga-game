@@ -26,6 +26,7 @@ export interface WeaponDef {
   type: WeaponType;
   name: string;
   damage: number;
+  windupMs: number;
   attackCooldownMs: number;
   range: number;
   isRanged: boolean;
@@ -33,6 +34,12 @@ export interface WeaponDef {
   ammoCost?: number;
   icon: string;
   color: string;
+}
+
+export interface AttackWindup {
+  weapon: WeaponType;
+  angle: number;
+  remainingMs: number;
 }
 
 export interface Item {
@@ -44,6 +51,17 @@ export interface Item {
   name: string;
   quantity: number;
   radius: number;
+  awaitingClearance?: boolean;
+}
+
+export interface PlayerInput {
+  moveX: number;
+  moveY: number;
+  sprint: boolean;
+  angle: number;
+  attack: boolean;
+  useMed: boolean;
+  eatBread: boolean;
 }
 
 export interface Projectile {
