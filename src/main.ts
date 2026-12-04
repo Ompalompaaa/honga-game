@@ -402,3 +402,22 @@ function handleGameOver(sim: GameSimulation, player?: any) {
 
 // Initial UI setup
 renderDistrictsUI();
+
+// Spawn ember particles for lobby background
+function spawnEmbers() {
+  const container = document.getElementById('lobbyEmbers');
+  if (!container) return;
+  const count = 30;
+  for (let i = 0; i < count; i++) {
+    const ember = document.createElement('div');
+    ember.className = 'ember';
+    ember.style.left = `${Math.random() * 100}%`;
+    ember.style.bottom = `${-10 + Math.random() * 10}%`;
+    ember.style.animationDuration = `${4 + Math.random() * 6}s`;
+    ember.style.animationDelay = `${Math.random() * 8}s`;
+    ember.style.width = `${2 + Math.random() * 3}px`;
+    ember.style.height = ember.style.width;
+    container.appendChild(ember);
+  }
+}
+spawnEmbers();

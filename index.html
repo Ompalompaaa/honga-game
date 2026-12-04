@@ -4,6 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Hungerspelen 2D - Panem Arena</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;700;900&family=Cinzel+Decorative:wght@700;900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./src/style.css">
 </head>
 <body>
@@ -12,22 +15,51 @@
 
   <!-- LOBBY SCREEN -->
   <div id="lobbyScreen">
+    <!-- Animated ember particles -->
+    <div class="lobby-embers" id="lobbyEmbers"></div>
+
     <div class="lobby-container">
-      <h1 class="game-title">HUNGER GAMES</h1>
-      <p class="game-subtitle">”Må oddsen alltid vara på er sida” — De 74:e Hungerspelen</p>
+      <!-- Top ornament -->
+      <div class="ornament-top">
+        <div class="ornament-line"></div>
+        <div class="ornament-icon">&#x1F525;</div>
+        <div class="ornament-line"></div>
+      </div>
+
+      <h1 class="game-title">
+        <span class="title-the">THE</span>
+        <span class="title-main">HUNGER GAMES</span>
+      </h1>
+      <p class="game-edition">De 74:e Hungerspelen</p>
+      <p class="game-subtitle">&ldquo;M&aring; oddsen alltid vara p&aring; er sida&rdquo;</p>
+
+      <!-- Golden divider -->
+      <div class="golden-divider"><span></span></div>
 
       <!-- Game Mode Selection -->
       <div class="mode-selector">
-        <button id="btnModeSolo" class="btn-mode active">⚔️ Spela Solo (23 AI)</button>
-        <button id="btnModeHost" class="btn-mode">🌐 Skapa Rum (Värd)</button>
-        <button id="btnModeJoin" class="btn-mode">🔗 Gå med i Rum</button>
+        <button id="btnModeSolo" class="btn-mode active">
+          <span class="btn-mode-icon">&#x2694;&#xFE0F;</span>
+          <span class="btn-mode-label">Spela Solo</span>
+          <span class="btn-mode-desc">23 AI-tributer</span>
+        </button>
+        <button id="btnModeHost" class="btn-mode">
+          <span class="btn-mode-icon">&#x1F310;</span>
+          <span class="btn-mode-label">Skapa Rum</span>
+          <span class="btn-mode-desc">V&auml;rd f&ouml;r en arena</span>
+        </button>
+        <button id="btnModeJoin" class="btn-mode">
+          <span class="btn-mode-icon">&#x1F517;</span>
+          <span class="btn-mode-label">G&aring; med</span>
+          <span class="btn-mode-desc">Anslut till v&auml;rd</span>
+        </button>
       </div>
 
       <!-- Host Room Code display -->
       <div id="hostCodeSection" class="room-input-row" style="display: none;">
-        <span style="color: #cbd5e1; align-self: center;">Din Rumskod:</span>
+        <span class="room-code-label">Din Rumskod:</span>
         <input type="text" id="hostCodeDisplay" class="room-input" readonly value="..." style="cursor: pointer; width: 180px;">
-        <button id="btnCopyCode" class="btn-mode" style="padding: 8px 14px;">Kopiera</button>
+        <button id="btnCopyCode" class="btn-copy">Kopiera</button>
       </div>
 
       <!-- Join Room Code input -->
@@ -35,9 +67,13 @@
         <input type="text" id="joinCodeInput" class="room-input" placeholder="T.EX. PANEM-4821" style="width: 220px;">
       </div>
 
-      <!-- District Selector Title -->
-      <h3 class="districts-title">Välj ditt Distrikt</h3>
-      
+      <!-- District Selector -->
+      <div class="section-header">
+        <div class="golden-divider small"><span></span></div>
+        <h3 class="districts-title">V&auml;lj ditt Distrikt</h3>
+        <div class="golden-divider small"><span></span></div>
+      </div>
+
       <!-- Districts Grid -->
       <div id="districtsGrid" class="districts-grid"></div>
 
@@ -45,22 +81,35 @@
       <div class="tribute-select-row">
         <label class="tribute-radio-label">
           <input type="radio" name="tributeChoice" value="0" checked id="tribRadio0">
+          <span class="tribute-radio-custom"></span>
           <span id="tribLabel0">Tribut 1</span>
         </label>
         <label class="tribute-radio-label">
           <input type="radio" name="tributeChoice" value="1" id="tribRadio1">
+          <span class="tribute-radio-custom"></span>
           <span id="tribLabel1">Tribut 2</span>
         </label>
       </div>
 
       <!-- Partner Info -->
       <div id="partnerInfo" class="partner-preview">
-        🤝 Din allierade partner: Peeta Mellark (Distrikt 12)
+        <span class="partner-icon">&#x1F91D;</span>
+        <span>Din allierade partner: Peeta Mellark (Distrikt 12)</span>
       </div>
 
       <!-- Start Button -->
-      <div>
-        <button id="btnStartGame" class="btn-start">KLIV UPP PÅ STARTPLATTAN</button>
+      <div class="start-section">
+        <button id="btnStartGame" class="btn-start">
+          <span class="btn-start-text">KLIV UPP P&Aring; STARTPLATTAN</span>
+        </button>
+        <p class="start-hint">Tryck f&ouml;r att tr&auml;da in i arenan</p>
+      </div>
+
+      <!-- Bottom ornament -->
+      <div class="ornament-bottom">
+        <div class="ornament-line"></div>
+        <span class="ornament-motto">PANEM TODAY &bull; PANEM TOMORROW &bull; PANEM FOREVER</span>
+        <div class="ornament-line"></div>
       </div>
     </div>
   </div>
@@ -70,16 +119,16 @@
     <!-- Top HUD -->
     <div class="hud-top">
       <div class="alive-badge" id="aliveCounter">
-        💀 24 / 24 TRIBUTER VID LIV
+        &#x1F480; 24 / 24 TRIBUTER VID LIV
       </div>
 
-      <button id="btnToggleSound" class="btn-sound" title="Ljud på/av">🔊</button>
+      <button id="btnToggleSound" class="btn-sound" title="Ljud p&aring;/av">&#x1F50A;</button>
     </div>
 
     <!-- Countdown Center Box -->
     <div id="countdownBox" class="countdown-box">
       <div class="countdown-number" id="countdownNum">10</div>
-      <div class="countdown-sub">STÅ KVAR PÅ STARTPLATTAN ELLER SPRÄNGS!</div>
+      <div class="countdown-sub">ST&Aring; KVAR P&Aring; STARTPLATTAN ELLER SPR&Auml;NGS!</div>
     </div>
 
     <!-- Killfeed -->
@@ -91,7 +140,7 @@
       <div class="player-stats-panel">
         <div class="bar-row">
           <div class="bar-label">
-            <span>Hälsa</span>
+            <span>H&auml;lsa</span>
             <span id="hpText">100 / 100</span>
           </div>
           <div class="bar-bg">
@@ -101,7 +150,7 @@
 
         <div class="bar-row">
           <div class="bar-label">
-            <span>Stamina [Shift för att spurta]</span>
+            <span>Stamina [Shift f&ouml;r att spurta]</span>
             <span id="staText">100%</span>
           </div>
           <div class="bar-bg">
@@ -110,7 +159,7 @@
         </div>
 
         <div class="partner-status-tag" id="partnerHudStatus">
-          🤝 Partner: Peeta Mellark - 100 HP
+          &#x1F91D; Partner: Peeta Mellark - 100 HP
         </div>
       </div>
 
@@ -118,21 +167,21 @@
       <div class="quick-slots">
         <!-- Equipped Weapon -->
         <div class="slot-box">
-          <span class="slot-icon" id="hudWeaponIcon">👊</span>
-          <span class="slot-text" id="hudWeaponName">Bara händer</span>
+          <span class="slot-icon" id="hudWeaponIcon">&#x1F44A;</span>
+          <span class="slot-text" id="hudWeaponName">Bara h&auml;nder</span>
           <span class="slot-count" id="hudAmmoCount"></span>
         </div>
 
         <!-- Bread -->
-        <div class="slot-box" id="slotBread" title="Tryck [Q] för att äta">
-          <span class="slot-icon">🍞</span>
-          <span class="slot-text">[Q] Bröd</span>
+        <div class="slot-box" id="slotBread" title="Tryck [Q] f&ouml;r att &auml;ta">
+          <span class="slot-icon">&#x1F35E;</span>
+          <span class="slot-text">[Q] Br&ouml;d</span>
           <span class="slot-count" id="hudBreadCount">0</span>
         </div>
 
         <!-- Medkit -->
-        <div class="slot-box" id="slotMed" title="Tryck [F] för första hjälpen">
-          <span class="slot-icon">🩹</span>
+        <div class="slot-box" id="slotMed" title="Tryck [F] f&ouml;r f&ouml;rsta hj&auml;lpen">
+          <span class="slot-icon">&#x1FA79;</span>
           <span class="slot-text">[F] Medicin</span>
           <span class="slot-count" id="hudMedCount">0</span>
         </div>
@@ -144,7 +193,7 @@
   <div id="endModal">
     <div class="end-card">
       <h2 class="end-title" id="endTitle">SEGRARE AV DE 74:E HUNGERSPELEN!</h2>
-      <p class="end-subtitle" id="endSubtitle">Endast en tribut överlevde arenan.</p>
+      <p class="end-subtitle" id="endSubtitle">Endast en tribut &ouml;verlevde arenan.</p>
       <button class="btn-restart" id="btnRestart">TILLBAKA TILL LOBBYN</button>
     </div>
   </div>
