@@ -1,9 +1,13 @@
 #lobbyScreen {
   --lobby-accent: #ff8759;
-  --lobby-ink: #130f0e;
+  --lobby-gold: #e5b25c;
+  --lobby-gold-soft: #f6dc9c;
+  --lobby-ink: #0f0c0b;
   --lobby-text: #f7ece2;
   --lobby-muted: #bdb0a6;
   --lobby-line: #44372f;
+  --lobby-serif: 'Cinzel', Georgia, serif;
+  --lobby-italic: 'Cormorant Garamond', Georgia, serif;
   --lobby-mono: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
   --toolbar-height: 64px;
   position: absolute;
@@ -18,7 +22,7 @@
 }
 
 #lobbyScreen :focus-visible {
-  outline: 2px solid #ffd3b9;
+  outline: 2px solid var(--lobby-gold-soft);
   outline-offset: 3px;
 }
 
@@ -30,8 +34,8 @@
   flex: none;
   min-height: var(--toolbar-height);
   padding: 8px clamp(20px, 3.3vw, 60px);
-  border-bottom: 1px solid var(--lobby-line);
-  background: #110e0d;
+  border-bottom: 1px solid rgba(229, 178, 92, 0.2);
+  background: linear-gradient(180deg, #16110f, #110d0c);
 }
 
 .lobby-brand,
@@ -42,38 +46,17 @@
 }
 
 .lobby-brand {
-  font: 800 13px/1 system-ui, sans-serif;
-  letter-spacing: 0.16em;
+  font: 700 13px/1 var(--lobby-serif);
+  letter-spacing: 0.2em;
   text-transform: uppercase;
+  color: var(--lobby-gold-soft);
 }
 
-.arena-mark {
-  position: relative;
-  width: 25px;
-  height: 25px;
+.arena-mark-svg {
+  width: 28px;
+  height: 28px;
   flex: none;
-  border: 1px solid var(--lobby-accent);
-  border-radius: 50%;
-  transform: rotate(-45deg);
-}
-
-.arena-mark::before,
-.arena-mark::after {
-  position: absolute;
-  content: '';
-  background: var(--lobby-accent);
-}
-
-.arena-mark::before {
-  inset: 11px -4px auto;
-  height: 1px;
-}
-
-.arena-mark::after {
-  inset: 8px;
-  border: 1px solid var(--lobby-accent);
-  background: var(--lobby-ink);
-  transform: rotate(45deg);
+  filter: drop-shadow(0 0 8px rgba(229, 178, 92, 0.35));
 }
 
 .lobby-tool {
@@ -140,24 +123,25 @@
   inset: 0;
   content: '';
   background:
-    linear-gradient(180deg, #130e0db0, #180e0840 44%, transparent 63%, #130d0a 100%),
-    linear-gradient(90deg, #130d0b73, transparent 72%),
+    radial-gradient(circle at 26% 30%, rgba(229, 178, 92, 0.14), transparent 52%),
+    linear-gradient(180deg, #130e0dc4, #180e084d 44%, transparent 62%, #0f0c0b 100%),
+    linear-gradient(90deg, #130d0b8f, transparent 74%),
     url('./assets/lobby-arena.webp') center 58% / cover no-repeat;
 }
 
 .hero-frame {
   position: absolute;
   inset: var(--hero-inset);
-  border: 1px solid #ffb28b42;
+  border: 1px solid rgba(229, 178, 92, 0.24);
   pointer-events: none;
 }
 
 .hero-frame::before,
 .hero-frame::after {
   position: absolute;
-  width: 16px;
-  height: 16px;
-  border: solid #ffad86;
+  width: 20px;
+  height: 20px;
+  border: solid var(--lobby-gold);
   content: '';
 }
 
@@ -173,65 +157,92 @@
   border-width: 0 1px 1px 0;
 }
 
+.hero-seal {
+  position: absolute;
+  right: clamp(-30px, 2vw, 30px);
+  bottom: clamp(10px, 4vh, 50px);
+  z-index: -1;
+  width: clamp(220px, 28vw, 380px);
+  height: auto;
+  color: rgba(229, 178, 92, 0.06);
+  pointer-events: none;
+}
+
+.hero-emblem {
+  margin-bottom: 18px;
+}
+
+.mockingjay-svg {
+  width: 58px;
+  height: 58px;
+  filter: drop-shadow(0 4px 18px rgba(229, 178, 92, 0.35));
+}
+
 .hero-edition {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin-bottom: 18px;
-  color: #ffbb9c;
+  margin-bottom: 14px;
+  color: var(--lobby-gold-soft);
   font: 700 11px/1.3 var(--lobby-mono);
-  letter-spacing: 0.19em;
+  letter-spacing: 0.22em;
   text-transform: uppercase;
 }
 
 .hero-edition::before {
   width: 24px;
   height: 1px;
-  background: var(--lobby-accent);
+  background: var(--lobby-gold);
   content: '';
 }
 
 .game-title {
-  font: 400 clamp(84px, 10.5vw, 204px)/0.86 Impact, 'Arial Narrow', sans-serif;
+  font: 900 clamp(56px, 6.8vw, 118px)/0.94 var(--lobby-serif);
   font-synthesis: none;
-  letter-spacing: 0.012em;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
-  text-shadow: 0 4px 28px #160d08a0;
+  text-shadow: 0 8px 32px rgba(10, 6, 4, 0.8);
 }
 
 .game-title span { display: block; }
-.game-title span + span { color: var(--lobby-accent); }
+.game-title span + span {
+  background: linear-gradient(125deg, #fff1c2 0%, #e5b25c 45%, #ff8759 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
 
 .game-subtitle {
   margin-top: 18px;
-  color: #f3d8c8;
-  font: italic clamp(16px, 1.45vw, 23px)/1.35 Georgia, serif;
-  text-shadow: 0 2px 10px #130e0d;
+  color: #f3e0cd;
+  font: italic 500 clamp(18px, 1.65vw, 26px)/1.35 var(--lobby-italic);
+  letter-spacing: 0.015em;
+  text-shadow: 0 2px 12px #130e0d;
 }
 
 .hero-stats {
   display: flex;
-  gap: 22px;
+  gap: 26px;
   width: fit-content;
-  margin-top: 110px;
-  padding-top: 13px;
-  border-top: 1px solid #ffb28b6b;
+  margin-top: 72px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(229, 178, 92, 0.38);
   list-style: none;
 }
 
 .hero-stats li {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: 8px;
   color: #f5d7c5;
   font: 700 10px/1.3 var(--lobby-mono);
-  letter-spacing: 0.115em;
+  letter-spacing: 0.13em;
   text-transform: uppercase;
 }
 
 .hero-stats strong {
-  color: var(--lobby-text);
-  font: 400 32px/1 Impact, 'Arial Narrow', sans-serif;
+  color: var(--lobby-gold-soft);
+  font: 700 30px/1 var(--lobby-serif);
   letter-spacing: 0.03em;
 }
 
@@ -239,8 +250,11 @@
   display: grid;
   align-items: center;
   padding: 34px clamp(24px, 3.9vw, 72px);
-  border-left: 1px solid var(--lobby-line);
-  background: radial-gradient(ellipse at 78% 0%, #281a14, transparent 65%), var(--lobby-ink);
+  border-left: 1px solid rgba(229, 178, 92, 0.22);
+  background:
+    radial-gradient(ellipse at 78% 0%, rgba(229, 178, 92, 0.11), transparent 58%),
+    radial-gradient(ellipse at 20% 100%, rgba(255, 135, 89, 0.07), transparent 55%),
+    var(--lobby-ink);
 }
 
 .lobby-container {
@@ -252,8 +266,9 @@
 }
 
 .lobby-container h2 {
-  font: 760 clamp(28px, 3.1vw, 50px)/1.05 system-ui, sans-serif;
-  letter-spacing: -0.055em;
+  font: 700 clamp(26px, 2.7vw, 42px)/1.08 var(--lobby-serif);
+  letter-spacing: 0.03em;
+  color: var(--lobby-text);
 }
 
 .setup-section { min-width: 0; }
@@ -300,17 +315,23 @@
 }
 
 .btn-mode.active,
-.district-card.selected,
 .tribute-radio-label:has(input:checked) {
-  border-color: var(--lobby-accent);
-  background: #39231b;
+  border-color: var(--lobby-gold);
+  background: linear-gradient(180deg, #332419, #241913);
+  box-shadow: inset 0 1px 0 rgba(246, 220, 156, 0.16);
+}
+
+.district-card.selected {
+  border-color: var(--district-color, var(--lobby-gold));
+  background: linear-gradient(135deg, color-mix(in srgb, var(--district-color, #e5b25c) 18%, #1d1613), #181310);
+  box-shadow: 0 0 14px color-mix(in srgb, var(--district-color, #e5b25c) 22%, transparent);
 }
 
 .btn-mode.active::after {
   position: absolute;
   inset: auto 12px -1px;
   height: 2px;
-  background: var(--lobby-accent);
+  background: linear-gradient(90deg, var(--lobby-gold), var(--lobby-accent));
   content: '';
 }
 
@@ -338,16 +359,16 @@
   position: absolute;
   top: 12px;
   right: 10px;
-  width: 5px;
-  height: 5px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
   background: var(--district-color);
   content: '';
 }
 
-.district-card.selected::after { box-shadow: 0 0 9px 1px var(--district-color); }
-.d-name { font: 700 16px/1.05 var(--lobby-mono); letter-spacing: 0.045em; }
-.district-card.selected .d-name { color: #ffbe9f; }
+.district-card.selected::after { box-shadow: 0 0 10px 2px var(--district-color); }
+.d-name { font: 700 15px/1.05 var(--lobby-mono); letter-spacing: 0.045em; }
+.district-card.selected .d-name { color: var(--lobby-gold-soft); }
 .d-ind { color: var(--lobby-muted); font-size: 11px; line-height: 1.2; overflow-wrap: anywhere; }
 
 .districts-grid[inert],
@@ -422,20 +443,21 @@
   align-items: center;
   gap: 16px;
   min-height: 56px;
-  padding: 10px 18px;
-  border: 1px solid #ffab81;
-  background: linear-gradient(105deg, #ff9a6d, #f57744);
-  color: #21120c;
-  font: 850 13px/1.3 system-ui, sans-serif;
-  letter-spacing: 0.1em;
+  padding: 10px 20px;
+  border: 1px solid #f7dc9c;
+  background: linear-gradient(105deg, #f2cf78 0%, #e5a84b 48%, #ff8759 100%);
+  color: #1c110a;
+  font: 800 13px/1.3 var(--lobby-serif);
+  letter-spacing: 0.14em;
   text-align: left;
   text-transform: uppercase;
   cursor: pointer;
+  box-shadow: 0 6px 24px rgba(229, 178, 92, 0.18);
 }
 
 .btn-start:hover:not(:disabled) {
-  background: #ffad88;
-  box-shadow: 0 5px 24px #f779462b;
+  background: linear-gradient(105deg, #fae09b 0%, #f0b85d 48%, #ff9b70 100%);
+  box-shadow: 0 8px 30px rgba(229, 178, 92, 0.34);
 }
 
 .start-arrow {
@@ -465,9 +487,9 @@
   max-height: calc(100dvh - 28px);
   margin: auto;
   padding: clamp(14px, 4vw, 24px);
-  border: 1px solid var(--lobby-line);
-  border-top: 2px solid var(--lobby-accent);
-  background: #201714;
+  border: 1px solid rgba(229, 178, 92, 0.28);
+  border-top: 2px solid var(--lobby-gold);
+  background: #1b1411;
   color: var(--lobby-text);
   box-shadow: 0 20px 70px #0009;
 }
@@ -483,7 +505,7 @@
 }
 
 .lobby-controls header { margin-bottom: 12px; }
-.lobby-controls h2 { font-size: 24px; letter-spacing: -0.035em; }
+.lobby-controls h2 { font: 700 22px/1.2 var(--lobby-serif); letter-spacing: 0.04em; color: var(--lobby-gold-soft); }
 
 .lobby-controls dl > div {
   padding: 10px 0;
@@ -514,17 +536,17 @@
     min-height: 460px;
     padding-block: 48px 34px;
   }
-  .lobby-hero::before { background-position: center, center, center 61%; }
-  .game-title { font-size: clamp(70px, 12.5vw, 130px); }
+  .lobby-hero::before { background-position: center, center, center, center 61%; }
+  .game-title { font-size: clamp(48px, 9vw, 88px); }
   .hero-stats { margin-top: 48px; }
-  .lobby-setup { border: 0; border-top: 1px solid var(--lobby-line); }
+  .lobby-setup { border: 0; border-top: 1px solid rgba(229, 178, 92, 0.22); }
 }
 
 @media (max-width: 500px) {
   #lobbyScreen { --toolbar-height: 56px; }
   .lobby-toolbar { padding-inline: 14px; }
-  .lobby-brand { gap: 8px; font-size: 11px; letter-spacing: 0.11em; }
-  .arena-mark { scale: 0.85; }
+  .lobby-brand { gap: 8px; font-size: 11px; letter-spacing: 0.14em; }
+  .arena-mark-svg { width: 22px; height: 22px; }
   .lobby-tools { gap: 6px; }
   .lobby-tool { padding-inline: 9px; }
   .keyboard-icon { display: none; }
@@ -534,8 +556,10 @@
     min-height: 344px;
     padding-block: 31px 24px;
   }
-  .hero-edition { margin-bottom: 12px; font-size: 10px; }
-  .game-title { font-size: clamp(58px, 16vw, 78px); }
+  .mockingjay-svg { width: 44px; height: 44px; }
+  .hero-emblem { margin-bottom: 12px; }
+  .hero-edition { margin-bottom: 10px; font-size: 10px; }
+  .game-title { font-size: clamp(40px, 11vw, 56px); }
   .game-subtitle { margin-top: 12px; }
   .hero-stats { margin-top: 36px; padding-top: 8px; }
   .hero-stats strong { font-size: 24px; }
