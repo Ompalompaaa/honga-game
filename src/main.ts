@@ -2,6 +2,7 @@ import { DISTRICTS, getDistrict } from './districts.ts';
 import { GameSimulation } from './simulation.ts';
 import { CanvasRenderer } from './renderer.ts';
 import { ArenaMap } from './arena-map.ts';
+import { drawLobbyArena } from './lobby-arena.ts';
 import { ALLY, GOLD } from './arena-visuals.ts';
 import { paintHudIcon } from './game-icons.ts';
 import { soundEngine } from './audio.ts';
@@ -24,6 +25,7 @@ handleResize();
 
 // DOM Elements
 const lobbyScreen = document.getElementById('lobbyScreen')!;
+drawLobbyArena(document.getElementById('lobbyArenaDial') as HTMLCanvasElement);
 const hudOverlay = document.getElementById('hudOverlay')!;
 const endModal = document.getElementById('endModal')!;
 const endTitle = document.getElementById('endTitle')!;
@@ -188,7 +190,7 @@ function updateSoundButtons() {
     button.title = label;
   }
   paintHudIcon(soundIcon, muted ? 'muted' : 'sound', GOLD);
-  paintHudIcon(lobbySoundIcon, muted ? 'muted' : 'sound', '#ffae8c');
+  paintHudIcon(lobbySoundIcon, muted ? 'muted' : 'sound', GOLD);
 }
 
 for (const button of [btnToggleSound, btnLobbySound]) {
